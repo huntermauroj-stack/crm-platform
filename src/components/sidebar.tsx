@@ -22,7 +22,7 @@ const NAV: { href: string; label: string; icon: IconName; group?: string }[] = [
   { href: "/settings", label: "Settings", icon: "settings", group: " " },
 ];
 
-export function Sidebar({ dueCount, appName }: { dueCount: number; appName: string }) {
+export function Sidebar({ dueCount, appName, version, update }: { dueCount: number; appName: string; version: string; update: string | null }) {
   const pathname = usePathname();
   const router = useRouter();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -91,7 +91,24 @@ export function Sidebar({ dueCount, appName }: { dueCount: number; appName: stri
           );
         })}
       </nav>
-      <div className="px-2 pt-3 text-[11px] text-zinc-600">Local · data stays on this PC</div>
+      {update && (
+        <a
+          href={`https://github.com/huntermauroj-stack/crm-platform/releases/download/v${update}/Rapport-Setup-${update}.exe`}
+          target="_blank"
+          rel="noreferrer"
+          className="mx-1 mb-2 rounded-lg bg-accent-500/15 px-3 py-2 text-xs text-accent-200 ring-1 ring-accent-500/30 hover:bg-accent-500/25"
+          title="Rapport downloads updates in the background and asks to restart. If it hasn't, click to download the installer."
+        >
+          <span className="font-medium">Update available: {update}</span>
+          <span className="block text-[11px] text-accent-300/80">Restart Rapport to install, or click to download</span>
+        </a>
+      )}
+      <div className="px-2 pt-3 text-[11px] text-zinc-600">
+        Local · data stays on this PC
+        <span className="block">
+          Version {version} · Alt shows the menu (Help → Check for updates)
+        </span>
+      </div>
     </aside>
   );
 }
