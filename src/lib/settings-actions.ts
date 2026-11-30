@@ -43,3 +43,10 @@ export async function syncGoogleNow(): Promise<{ ok: true; emails: number; meeti
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
+
+export async function saveCallGoal(formData: FormData) {
+  const n = Math.round(Number(formData.get("goal")));
+  if (!Number.isFinite(n) || n < 1 || n > 1000) return;
+  writeConfig({ callGoal: n });
+  revalidatePath("/");
+}

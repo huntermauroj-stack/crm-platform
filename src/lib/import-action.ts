@@ -6,6 +6,8 @@ import { db } from "@/db";
 import { companies, contacts, CONTACT_STATUSES, type ContactStatus } from "@/db/schema";
 import { addContactsToList } from "./actions";
 import type { ImportField, ImportRow } from "./import-fields";
+import { phoneKey } from "./phone";
+import { leadScore } from "./lead-score";
 
 export type ImportResult = { created: number; updated: number; skipped: number; addedToList: number };
 
@@ -16,6 +18,14 @@ export async function importContacts(
   const companyCache = new Map<string, number>();
   const result: ImportResult = { created: 0, updated: 0, skipped: 0, addedToList: 0 };
   const ids: number[] = [];
+  // Match existing contacts by phone too, since most trade leads have no email.
+  const byPhone = new Map<string, number>();
+  for (const c of await db.select({ id: contacts.id, phone: contacts.phone, mobile: contacts.mobile }).from(contacts)) {
+    for (const p of [c.phone, c.mobile]) {
+      const k = phoneKey(p);
+      if (k && !byPhone.has(k)) byPhone.set(k, c.id);
+    }
+  }
 
   for (const raw of rows) {
     const r: ImportRow = {};
@@ -77,14 +87,20 @@ export async function importContacts(
       companyId,
       status,
       source: opts.source ?? "CSV import",
+      leadScore: 0,
     };
+    values.leadScore = leadScore(values);
 
     const dupeConds = [];
     if (values.email) dupeConds.push(eq(contacts.email, values.email));
     if (values.linkedinUrl) dupeConds.push(eq(contacts.linkedinUrl, values.linkedinUrl));
-    const existing = dupeConds.length
+    let existing = dupeConds.length
       ? await db.select({ id: contacts.id }).from(contacts).where(or(...dupeConds)).limit(1)
       : [];
+    if (!existing[0]) {
+      const hit = [values.phone, values.mobile].map(phoneKey).find((k) => k && byPhone.has(k));
+      if (hit) existing = [{ id: byPhone.get(hit)! }];
+    }
 
     if (existing[0]) {
       if (opts.updateExisting) {
@@ -97,6 +113,10 @@ export async function importContacts(
     }
 
     const [c] = await db.insert(contacts).values(values).returning({ id: contacts.id });
+    for (const p of [values.phone, values.mobile]) {
+      const k = phoneKey(p);
+      if (k && !byPhone.has(k)) byPhone.set(k, c.id);
+    }
     ids.push(c.id);
     result.created++;
   }

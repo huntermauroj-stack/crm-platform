@@ -16,6 +16,11 @@ type AppConfig = {
   emailTemplatesSeeded?: boolean;
   /** Most emails Rapport will send through Gmail in one day (bulk sends stop there). */
   emailDailyLimit?: number;
+  outscraperApiKey?: string;
+  /** Businesses pulled from Outscraper, for the 30-day free-tier counter. */
+  outscraperUsage?: { at: number; count: number }[];
+  /** Daily dial target shown on the dashboard. */
+  callGoal?: number;
   /** The services you currently sell, one per line. Used to judge which problems you can solve today. */
   offers?: string;
 };

@@ -90,3 +90,20 @@ Next.js 16 (App Router, server actions), SQLite through libSQL and Drizzle ORM, 
 - **Contacts → tick people → Email selected** opens a send screen for just those contacts. Pick a template, check the preview, send a test to yourself, then send. Each email goes out individually from your Gmail and is logged on the contact's timeline.
 - **Emails** (sidebar) has four tabs: **Activity** (every email to and from your contacts), **Follow-ups** (unanswered emails, and people who haven't replied in 3+ days), **Campaigns** (each bulk send with sent, replied and reply rate, plus "follow up with everyone who didn't reply"), and **Templates** (edit your library; merge fields `{first}`, `{name}`, `{company}`, `{preview}`, `{website}`, `{issue}`).
 - **Daily send limit** (Templates tab, default 150): bulk sends stop once Rapport has sent that many emails today.
+
+## Lead Finder
+
+**Lead Finder** (sidebar) searches Google Maps through [Outscraper](https://outscraper.com) for a trade in up to 10 cities, then:
+- skips junk: no phone, duplicates, closed businesses, too few reviews, out-of-state phone numbers, city-stuffed lead-gen names, and anyone already in Rapport (matched by phone);
+- checks every website: none, social-only, dead/404/parked/SSL error, free-builder page, no HTTPS, not mobile-friendly or old copyright;
+- adds the ones you tick as contacts (owner name "Owner" until you find it) and, optionally, to a new or existing call list.
+
+Paste your Outscraper API key on the Lead Finder page once (500 businesses free every 30 days, then about $3 per 1,000). The page shows how many you've pulled in the last 30 days.
+
+**Find the owner's name**: contacts still named "Owner" get a card on their page that copies the company name and opens NC Secretary of State, the NC contractor, plumbing/HVAC and electrical license boards, BBB and Google. Save the name you find and it replaces "Owner".
+
+**Call-first score** (0-100): website problem (up to 40), Google reviews (up to 35), rating (up to 15), known owner (10). Sort Contacts by "Best leads first", or click **Best leads first** on a call list to reorder it.
+
+**Imports** now also match existing contacts by phone, so re-importing a file doesn't create duplicates.
+
+**Daily call goal**: set it on the dashboard; the bar tracks dials, conversations, meetings booked and connect rate.
