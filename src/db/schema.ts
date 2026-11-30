@@ -44,12 +44,14 @@ export const contacts = sqliteTable(
     tags: text("tags"),
     painPoints: text("pain_points"),
     notes: text("notes"),
+    /** 0-100 "call first" score from reviews, rating, website problems and whether we know the owner's name. */
+    leadScore: integer("lead_score"),
     lastContactedAt: integer("last_contacted_at", { mode: "timestamp" }),
     nextFollowUpAt: integer("next_follow_up_at", { mode: "timestamp" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("contacts_company_idx").on(t.companyId), index("contacts_status_idx").on(t.status)],
+  (t) => [index("contacts_company_idx").on(t.companyId), index("contacts_status_idx").on(t.status), index("contacts_score_idx").on(t.leadScore)],
 );
 
 export const DEAL_STAGES = [

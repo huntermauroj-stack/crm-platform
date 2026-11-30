@@ -9,7 +9,8 @@ import { cx } from "./ui";
 const NAV: { href: string; label: string; icon: IconName; group?: string }[] = [
   { href: "/", label: "Dashboard", icon: "dashboard" },
   { href: "/tasks", label: "Tasks", icon: "check" },
-  { href: "/lists", label: "Call lists", icon: "phone", group: "Prospecting" },
+  { href: "/leads", label: "Lead Finder", icon: "search", group: "Prospecting" },
+  { href: "/lists", label: "Call lists", icon: "phone" },
   { href: "/contacts", label: "Contacts", icon: "users" },
   { href: "/companies", label: "Companies", icon: "building" },
   { href: "/emails", label: "Emails", icon: "mail" },

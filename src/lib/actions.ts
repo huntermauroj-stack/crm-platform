@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, isNull, max, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, max, ne, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
@@ -21,6 +21,7 @@ import {
 } from "@/db/schema";
 import { addDays, fullName, parseDateInput } from "./format";
 import { OUTCOME_FOLLOW_UP_DAYS, OUTCOME_LABELS } from "./labels";
+import { leadScore } from "./lead-score";
 
 function str(fd: FormData, key: string): string | null {
   const v = fd.get(key);
@@ -74,11 +75,15 @@ function contactFields(fd: FormData) {
   };
 }
 
+function withScore<T extends { firstName: string; notes: string | null; tags: string | null }>(f: T) {
+  return { ...f, leadScore: leadScore(f) };
+}
+
 export async function createContact(fd: FormData) {
   const companyId = await findOrCreateCompany(str(fd, "companyName"));
   const [row] = await db
     .insert(contacts)
-    .values({ ...contactFields(fd), companyId })
+    .values({ ...withScore(contactFields(fd)), companyId })
     .returning({ id: contacts.id });
   const listId = num(fd, "listId");
   if (listId) await addContactsToList(listId, [row.id]);
@@ -90,7 +95,7 @@ export async function updateContact(id: number, fd: FormData) {
   const companyId = await findOrCreateCompany(str(fd, "companyName"));
   await db
     .update(contacts)
-    .set({ ...contactFields(fd), companyId, nextFollowUpAt: parseDateInput(fd.get("nextFollowUpAt")), updatedAt: new Date() })
+    .set({ ...withScore(contactFields(fd)), companyId, nextFollowUpAt: parseDateInput(fd.get("nextFollowUpAt")), updatedAt: new Date() })
     .where(eq(contacts.id, id));
   refresh();
 }
@@ -475,6 +480,19 @@ export async function requeueUnreached(listId: number) {
 /** Put every contact back in the queue. */
 export async function resetList(listId: number) {
   await db.update(listMembers).set({ done: false }).where(eq(listMembers.listId, listId));
+  refresh();
+}
+
+/** Reorders a call list so the highest call-first scores come up first. */
+export async function sortListByScore(listId: number) {
+  const rows = await db
+    .select({ contactId: listMembers.contactId })
+    .from(listMembers)
+    .innerJoin(contacts, eq(listMembers.contactId, contacts.id))
+    .where(eq(listMembers.listId, listId))
+    .orderBy(desc(sql`coalesce(${contacts.leadScore}, 0)`), listMembers.position);
+  for (let i = 0; i < rows.length; i++)
+    await db.update(listMembers).set({ position: i }).where(and(eq(listMembers.listId, listId), eq(listMembers.contactId, rows[i].contactId)));
   refresh();
 }
 

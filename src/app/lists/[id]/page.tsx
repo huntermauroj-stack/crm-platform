@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { companies, contacts, listMembers, lists } from "@/db/schema";
-import { deleteList, removeFromList, requeueUnreached, resetList, updateList } from "@/lib/actions";
+import { deleteList, removeFromList, requeueUnreached, resetList, sortListByScore, updateList } from "@/lib/actions";
 import { fullName, relative, telHref } from "@/lib/format";
 import { OUTCOME_COLORS, OUTCOME_LABELS } from "@/lib/labels";
 import { Badge, Button, Card, Empty, Field, Input, LinkButton, PageHeader, Textarea } from "@/components/ui";
@@ -39,6 +39,11 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
             <LinkButton href={`/import?list=${id}`}>
               <Icon name="upload" /> Import into list
             </LinkButton>
+            {members.length > 1 && (
+              <form action={sortListByScore.bind(null, id)}>
+                <Button title="Put the best leads (highest call-first score) at the top">Best leads first</Button>
+              </form>
+            )}
             {retryable > 0 && (
               <form action={requeueUnreached.bind(null, id)}>
                 <Button>Re-queue {retryable} unreached</Button>

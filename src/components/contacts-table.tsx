@@ -20,6 +20,7 @@ type Row = {
   mobile: string | null;
   status: ContactStatus;
   tags: string | null;
+  leadScore?: number | null;
   lastContactedAt: Date | null;
   nextFollowUpAt: Date | null;
   companyId: number | null;
@@ -131,6 +132,7 @@ export function ContactsTable({ rows, lists }: { rows: Row[]; lists: { id: numbe
               <th className="px-2 py-2.5">Name</th>
               <th className="px-2 py-2.5">Company</th>
               <th className="px-2 py-2.5">Phone</th>
+              <th className="px-2 py-2.5" title="Call-first score: website problem, Google reviews and rating, known owner">Score</th>
               <th className="px-2 py-2.5">Status</th>
               <th className="px-2 py-2.5">Last contact</th>
               <th className="px-2 py-2.5">Follow-up</th>
@@ -173,6 +175,9 @@ export function ContactsTable({ rows, lists }: { rows: Row[]; lists: { id: numbe
                     )}
                   </td>
                   <td className="px-2 py-2">
+                    <ScorePill score={r.leadScore} />
+                  </td>
+                  <td className="px-2 py-2">
                     <Badge className={STATUS_COLORS[r.status]}>{STATUS_LABELS[r.status]}</Badge>
                   </td>
                   <td className="px-2 py-2 text-xs text-zinc-400">{relative(r.lastContactedAt)}</td>
@@ -187,4 +192,10 @@ export function ContactsTable({ rows, lists }: { rows: Row[]; lists: { id: numbe
       </div>
     </div>
   );
+}
+
+export function ScorePill({ score }: { score: number | null | undefined }) {
+  if (score == null) return <span className="text-zinc-600">–</span>;
+  const c = score >= 70 ? "bg-emerald-500/15 text-emerald-300" : score >= 45 ? "bg-amber-500/15 text-amber-300" : "bg-zinc-500/15 text-zinc-400";
+  return <span className={`inline-block min-w-8 rounded-md px-1.5 py-0.5 text-center text-xs font-semibold tabular-nums ${c}`}>{score}</span>;
 }

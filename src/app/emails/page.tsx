@@ -37,6 +37,7 @@ async function contactRows(ids: number[]) {
       mobile: contacts.mobile,
       status: contacts.status,
       tags: contacts.tags,
+      leadScore: contacts.leadScore,
       lastContactedAt: contacts.lastContactedAt,
       nextFollowUpAt: contacts.nextFollowUpAt,
       companyId: contacts.companyId,

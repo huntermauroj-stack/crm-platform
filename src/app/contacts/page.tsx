@@ -38,7 +38,9 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
   }
 
   const order =
-    sort === "name"
+    sort === "score"
+      ? [desc(sql`coalesce(${contacts.leadScore}, 0)`), desc(contacts.createdAt)]
+      : sort === "name"
       ? [contacts.firstName, contacts.lastName]
       : sort === "last_contacted"
         ? [desc(sql`coalesce(${contacts.lastContactedAt}, 0)`)]
@@ -58,6 +60,7 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
         mobile: contacts.mobile,
         status: contacts.status,
         tags: contacts.tags,
+        leadScore: contacts.leadScore,
         lastContactedAt: contacts.lastContactedAt,
         nextFollowUpAt: contacts.nextFollowUpAt,
         companyId: contacts.companyId,
@@ -110,6 +113,7 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
         </Select>
         <Select name="sort" defaultValue={sort} className="w-44">
           <option value="recent">Newest first</option>
+          <option value="score">Best leads first</option>
           <option value="name">Name A–Z</option>
           <option value="last_contacted">Last contacted</option>
           <option value="follow_up">Next follow-up</option>
