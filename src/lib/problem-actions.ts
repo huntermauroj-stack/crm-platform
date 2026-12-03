@@ -9,6 +9,9 @@ import { addContactsToList } from "./actions";
 import { writeConfig } from "./config";
 import { aiConfigured } from "./ai";
 import { recheckOpenProblems, saveProblems, scanCallNotes } from "./problems";
+import { SERVICE_BY_KEY, type ServiceKey } from "./service-signals";
+import { loadSignals } from "./service-signals-data";
+import { generateIdeas, ideasAreStale } from "./ideas";
 
 const refresh = () => revalidatePath("/", "layout");
 
@@ -66,8 +69,30 @@ export async function runScanNotes(): Promise<string> {
     found += r.found;
     if (r.scanned < 25) break;
   }
+  let ideas = "";
+  try {
+    if (await ideasAreStale()) {
+      const r = await generateIdeas();
+      ideas = r ? ` ${r.ideas.length} idea${r.ideas.length === 1 ? "" : "s"} ready.` : "";
+    }
+  } catch (e) {
+    ideas = ` Ideas failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
   refresh();
-  return scanned ? `Scanned ${scanned} call note${scanned === 1 ? "" : "s"} and found ${found} new problem${found === 1 ? "" : "s"}.` : "No new call notes to scan.";
+  return (
+    (scanned ? `Read ${scanned} call note${scanned === 1 ? "" : "s"} and found ${found} new problem${found === 1 ? "" : "s"}.` : "No new call notes to read.") + ideas
+  );
+}
+
+export async function runIdeas(): Promise<string> {
+  if (!aiConfigured()) return "Add your Anthropic API key in Settings first.";
+  try {
+    const r = await generateIdeas();
+    refresh();
+    return r?.ideas.length ? `${r.ideas.length} fresh idea${r.ideas.length === 1 ? "" : "s"} from your calls.` : "No problems from calls yet, so no ideas yet.";
+  } catch (e) {
+    return `Couldn't get ideas: ${e instanceof Error ? e.message : String(e)}`;
+  }
 }
 
 export async function runRecheck(): Promise<string> {
@@ -107,4 +132,22 @@ export async function createListFromTheme(theme: string, readyOnly: boolean) {
 function lowerFirst(s: string) {
   const first = s.split(" ")[0] ?? "";
   return first.length > 1 && first.slice(1) !== first.slice(1).toLowerCase() ? s : s.charAt(0).toLowerCase() + s.slice(1);
+}
+
+/** Make a call list of everyone whose calls point to one of the services you could sell later. */
+export async function createListFromService(key: ServiceKey) {
+  if (!Object.hasOwn(SERVICE_BY_KEY, key)) return;
+  const svc = SERVICE_BY_KEY[key];
+  const ids = [...new Set((await loadSignals()).filter((s) => s.service === key && s.contactId != null).map((s) => s.contactId as number))];
+  const [list] = await db
+    .insert(lists)
+    .values({
+      name: `Pitch: ${svc.name}`,
+      description: `Owners whose calls or notes point to ${svc.name.toLowerCase()}.`,
+      callScript: `Hi {name}, it's Hunter. When we talked before, ${svc.pitch}. Do you have a few minutes this week for me to show you?`,
+    })
+    .returning({ id: lists.id });
+  await addContactsToList(list.id, ids);
+  refresh();
+  redirect(`/lists/${list.id}`);
 }

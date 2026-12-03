@@ -5,6 +5,18 @@ import { DATA_DIR } from "@/db";
 
 export type GoogleTokens = { accessToken: string; refreshToken: string; expiresAt: number; email?: string; scope?: string };
 
+export type OpportunityIdea = {
+  name: string;
+  kind: "service" | "product" | "build";
+  pitch: string;
+  whatItIs: string;
+  themes: string[];
+  price: string | null;
+  effort: "easy" | "medium" | "hard";
+  owners: number;
+};
+export type OpportunityIdeas = { at: number; basedOn: number; ideas: OpportunityIdea[] };
+
 type AppConfig = {
   anthropicApiKey?: string;
   googleClientId?: string;
@@ -23,6 +35,12 @@ type AppConfig = {
   callGoal?: number;
   /** The services you currently sell, one per line. Used to judge which problems you can solve today. */
   offers?: string;
+  /** Claude's latest "what to sell or build" ideas from all call problems. */
+  opportunityIdeas?: OpportunityIdeas;
+  /** Last background Opportunities error, shown on the page. */
+  opportunityError?: string;
+  /** Result of the last key check on save. */
+  anthropicKeyStatus?: { at: number; ok: boolean; error?: string };
 };
 
 const file = () => path.join(DATA_DIR, "config.json");
@@ -42,7 +60,9 @@ export function writeConfig(patch: Partial<AppConfig>) {
 
 /** API key saved in Settings wins over the ANTHROPIC_API_KEY environment variable. */
 export function anthropicApiKey(): string | undefined {
-  return readConfig().anthropicApiKey || process.env.ANTHROPIC_API_KEY || undefined;
+  // Pasted keys sometimes carry quotes or spaces.
+  const saved = readConfig().anthropicApiKey?.replace(/^["'\s]+|["'\s]+$/g, "");
+  return saved || process.env.ANTHROPIC_API_KEY || undefined;
 }
 
 export function currentOffers(): string {

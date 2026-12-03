@@ -5,22 +5,35 @@ import { companies, contacts, problems, type Problem } from "@/db/schema";
 import { Badge, Button, Card, Empty, Input, PageHeader, Stat, Textarea } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { AiActionButton } from "@/components/ai-action-button";
-import { createListFromTheme, deleteProblem, renameTheme, runRecheck, runScanNotes, saveOffers, setProblemStatus } from "@/lib/problem-actions";
-import { currentOffers } from "@/lib/config";
+import { createListFromTheme, deleteProblem, renameTheme, runIdeas, runRecheck, runScanNotes, saveOffers, setProblemStatus } from "@/lib/problem-actions";
+import { currentOffers, readConfig } from "@/lib/config";
+import { IdeaPanel, IDEA_KIND_BADGE } from "@/components/idea-panel";
+import { ideasAreStale, opportunityRefreshRunning, queueOpportunityRefresh } from "@/lib/ideas";
 import { aiConfigured } from "@/lib/ai";
 import { date, fullName } from "@/lib/format";
 import { PROBLEM_STATUS_LABELS, SOLVABLE_COLORS, SOLVABLE_LABELS } from "@/lib/labels";
+import { ServiceDemand } from "@/components/service-demand";
+import { summarize } from "@/lib/service-signals";
+import { loadSignals } from "@/lib/service-signals-data";
 
 export const metadata = { title: "Opportunities" };
 
-type Row = Problem & { firstName: string | null; lastName: string | null; companyName: string | null };
+type Row = Problem & {
+  firstName: string | null;
+  lastName: string | null;
+  companyName: string | null;
+};
 type Group = { theme: string; items: Row[]; people: number };
 
 function group(rows: Row[]): Group[] {
   const map = new Map<string, Row[]>();
   for (const r of rows) map.set(r.theme, [...(map.get(r.theme) ?? []), r]);
   return [...map.entries()]
-    .map(([theme, items]) => ({ theme, items, people: new Set(items.map((i) => i.contactId)).size }))
+    .map(([theme, items]) => ({
+      theme,
+      items,
+      people: new Set(items.map((i) => i.contactId)).size,
+    }))
     .sort((a, b) => b.people - a.people || b.items.length - a.items.length);
 }
 
@@ -38,10 +51,16 @@ function ThemeCard({ g, ready }: { g: Group; ready: boolean }) {
               {" · "}
               {g.items
                 .slice(0, 4)
-                .map((i) => fullName({ firstName: i.firstName ?? "?", lastName: i.lastName }))
+                .map((i) =>
+                  fullName({
+                    firstName: i.firstName ?? "?",
+                    lastName: i.lastName,
+                  }),
+                )
                 .join(", ")}
               {g.items.length > 4 ? ` +${g.items.length - 4}` : ""}
             </div>
+            {g.items.find((i) => i.idea) && <div className="mt-1 text-xs text-zinc-300">Idea: {g.items.find((i) => i.idea)?.idea}</div>}
           </div>
           <div className="flex items-center gap-1.5">
             {(["yes", "partially", "no"] as const).map((k) =>
@@ -62,7 +81,10 @@ function ThemeCard({ g, ready }: { g: Group; ready: boolean }) {
                   <div className="text-sm text-zinc-200">
                     {p.contactId ? (
                       <Link href={`/contacts/${p.contactId}`} className="font-medium hover:text-accent-300">
-                        {fullName({ firstName: p.firstName ?? "?", lastName: p.lastName })}
+                        {fullName({
+                          firstName: p.firstName ?? "?",
+                          lastName: p.lastName,
+                        })}
                       </Link>
                     ) : (
                       "Unlinked"
@@ -71,6 +93,12 @@ function ThemeCard({ g, ready }: { g: Group; ready: boolean }) {
                     <span className="text-zinc-400">: {p.title}</span>
                   </div>
                   {p.detail && <p className="mt-0.5 text-xs text-zinc-400">{p.detail}</p>}
+                  {p.idea && (
+                    <p className="mt-1 flex items-start gap-1.5 text-xs text-zinc-300">
+                      {p.ideaKind && <Badge className={IDEA_KIND_BADGE[p.ideaKind].cls}>{IDEA_KIND_BADGE[p.ideaKind].label}</Badge>}
+                      <span>{p.idea}</span>
+                    </p>
+                  )}
                   <p className="mt-0.5 text-xs text-zinc-500">
                     <Badge className={SOLVABLE_COLORS[p.solvable]}>{SOLVABLE_LABELS[p.solvable]}</Badge> {p.solvableNote}
                     {" · "}
@@ -140,17 +168,38 @@ export default async function OpportunitiesPage() {
   const people = distinct(rows.filter((r) => r.status !== "pitched"));
   const offers = currentOffers();
   const ai = aiConfigured();
+  // Opening the page also picks up any calls Claude hasn't read yet.
+  if (ai) queueOpportunityRefresh();
+  const cfg = readConfig();
+  const stale = ai ? await ideasAreStale() : false;
+  const running = opportunityRefreshRunning();
+  const summaries = summarize(await loadSignals());
+  const ids = [...new Set(summaries.flatMap((x) => x.signals.slice(0, 40).map((g) => g.contactId)).filter((x): x is number => x != null))];
+  const names = new Map(
+    (ids.length
+      ? await db
+          .select({
+            id: contacts.id,
+            firstName: contacts.firstName,
+            lastName: contacts.lastName,
+          })
+          .from(contacts)
+          .where(inArray(contacts.id, ids))
+      : []
+    ).map((c) => [c.id, fullName(c)]),
+  );
 
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader
         title="Opportunities"
-        subtitle="Problems your prospects told you about, grouped across everyone, so you can see what to build or offer next and who to call back."
+        subtitle="Claude reads every call and note, pulls out the problems owners have, and suggests a service, product or build that would fix each one."
         actions={
           ai ? (
             <>
-              <AiActionButton action={runScanNotes} label="Scan call notes" icon="note" />
-              <AiActionButton action={runRecheck} label="Re-check against my offers" icon="sparkles" primary />
+              <AiActionButton action={runScanNotes} label="Read new calls now" icon="note" />
+              <AiActionButton action={runRecheck} label="Re-check against my offers" icon="target" />
+              <AiActionButton action={runIdeas} label="Fresh ideas" icon="sparkles" primary />
             </>
           ) : (
             <Link href="/settings" className="text-sm text-accent-300">
@@ -219,24 +268,36 @@ export default async function OpportunitiesPage() {
           )}
         </div>
 
-        <Card title="What you sell today" className="h-fit">
-          <form action={saveOffers} className="space-y-3 p-4">
-            <p className="text-xs text-zinc-400">
-              One offer per line. Claude uses this list to decide which problems you can solve now. Update it whenever you add or drop a service, then
-              re-check.
-            </p>
-            <Textarea
-              name="offers"
-              defaultValue={offers}
-              className="min-h-48"
-              placeholder={"AI receptionist (answers calls 24/7, books appointments)\nLead follow-up SMS/email automation\nCustom GPT for internal knowledge\nZapier/n8n workflow automation"}
-            />
-            <Button type="submit" variant="primary" className="w-full">
-              Save offers
-            </Button>
-          </form>
-        </Card>
+        <div className="space-y-6">
+          <IdeaPanel data={cfg.opportunityIdeas} ai={ai} running={running} error={cfg.opportunityError} stale={stale} />
+          <Card title="What you sell today" className="h-fit">
+            <form action={saveOffers} className="space-y-3 p-4">
+              <p className="text-xs text-zinc-400">
+                One offer per line. Claude uses this list to decide which problems you can solve now. Update it whenever you add or drop a service, then
+                re-check.
+              </p>
+              <Textarea
+                name="offers"
+                defaultValue={offers}
+                className="min-h-48"
+                placeholder={
+                  "AI receptionist (answers calls 24/7, books appointments)\nLead follow-up SMS/email automation\nCustom GPT for internal knowledge\nZapier/n8n workflow automation"
+                }
+              />
+              <Button type="submit" variant="primary" className="w-full">
+                Save offers
+              </Button>
+            </form>
+          </Card>
+        </div>
       </div>
+
+      <details className="mt-8">
+        <summary className="cursor-pointer text-sm text-zinc-400 hover:text-white">Quick keyword signals (works without Claude)</summary>
+        <div className="mt-4">
+          <ServiceDemand summaries={summaries} names={names} />
+        </div>
+      </details>
     </div>
   );
 }

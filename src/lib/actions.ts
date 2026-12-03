@@ -1,6 +1,7 @@
 "use server";
 
 import { and, desc, eq, inArray, isNull, max, ne, or, sql } from "drizzle-orm";
+import { queueOpportunityRefresh } from "./ideas";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
@@ -272,6 +273,8 @@ export async function logCall(input: LogCallInput) {
       occurredAt: now,
     })
     .returning({ id: activities.id });
+  // Claude reads the notes in the background for Opportunities.
+  if (input.notes?.trim()) queueOpportunityRefresh();
 
   // Close any open call tasks for this contact — this call handles them.
   await db
@@ -362,6 +365,7 @@ export async function addActivity(fd: FormData) {
     coId = c?.companyId ?? null;
   }
   await db.insert(activities).values({ type, contactId, companyId: coId, body, subject: str(fd, "subject") });
+  if (body) queueOpportunityRefresh();
   if (contactId && type !== "note") {
     await db.update(contacts).set({ lastContactedAt: new Date() }).where(eq(contacts.id, contactId));
   }

@@ -2,12 +2,16 @@
 
 import { revalidatePath } from "next/cache";
 import { writeConfig } from "./config";
+import { checkAnthropicKey } from "./ai";
 
 export async function saveApiKey(fd: FormData) {
   const v = fd.get("anthropicApiKey");
-  const key = typeof v === "string" ? v.trim() : "";
-  if (fd.get("remove")) writeConfig({ anthropicApiKey: undefined });
-  else if (key) writeConfig({ anthropicApiKey: key });
+  const key = typeof v === "string" ? v.replace(/^["'\s]+|["'\s]+$/g, "") : "";
+  if (fd.get("remove")) writeConfig({ anthropicApiKey: undefined, anthropicKeyStatus: undefined });
+  else if (key) {
+    writeConfig({ anthropicApiKey: key });
+    await checkAnthropicKey();
+  } else if (fd.get("test")) await checkAnthropicKey();
   revalidatePath("/", "layout");
 }
 
