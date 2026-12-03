@@ -5,6 +5,8 @@ import { db } from "@/db";
 import { activities, companies, contacts, recordings } from "@/db/schema";
 import { analyzeTranscript, aiConfigured } from "./analyze";
 import { transcribePcm } from "./transcribe";
+import { saveProblems } from "./problems";
+import { queueOpportunityRefresh } from "./ideas";
 import { fullName, date } from "./format";
 
 const g = globalThis as unknown as { __recQueue?: Promise<void> };
@@ -73,6 +75,9 @@ export async function processRecording(id: number, opts: { analyzeOnly?: boolean
     await setRec(id, { status: "analyzing", progress: "Claude is reading the call…", error: null });
     const analysis = await analyzeTranscript({ transcript, contactContext: await contactContext(rec.contactId) });
     await setRec(id, { analysis: JSON.stringify(analysis), status: "done", progress: null });
+    // Every call feeds Opportunities right away, whether or not the summary is applied to the contact.
+    await saveProblems(analysis.problems, { contactId: rec.contactId, activityId: rec.activityId, recordingId: id, source: "recording" });
+    queueOpportunityRefresh();
   } catch (e) {
     console.error(e);
     let msg = e instanceof Error ? e.message : String(e);

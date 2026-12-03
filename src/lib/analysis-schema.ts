@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CALL_OUTCOMES, CONTACT_STATUSES, DEAL_STAGES, SOLVABILITY } from "@/db/schema";
+import { CALL_OUTCOMES, CONTACT_STATUSES, DEAL_STAGES, IDEA_KINDS, SOLVABILITY } from "@/db/schema";
 
 export const ProblemSchema = z.object({
   theme: z
@@ -9,6 +9,12 @@ export const ProblemSchema = z.object({
   detail: z.string().nullable().describe("Specifics or a short paraphrase of what they said, with numbers if given"),
   solvable: z.enum(SOLVABILITY).describe("Can the salesperson solve this with the offers they sell today?"),
   solvableNote: z.string().describe("One sentence: which offer covers it, or what would be needed to solve it"),
+  idea: z
+    .string()
+    .describe(
+      "One or two sentences: a specific service the salesperson could sell, a product they could offer, or something they could build that would fix this for this owner. Be concrete (what it does, roughly how), not generic.",
+    ),
+  ideaKind: z.enum(IDEA_KINDS).describe("service = done-for-you work sold monthly or per job; product = an off-the-shelf tool or package; build = something custom to create"),
 });
 export type ExtractedProblem = z.infer<typeof ProblemSchema>;
 

@@ -35,7 +35,7 @@ export default function SettingsPage() {
       <Card title="Anthropic API key">
         <form action={saveApiKey} className="space-y-3 p-4">
           <p className="text-sm text-zinc-400">
-            Used to summarize recorded calls and suggest CRM updates. Create a key at console.anthropic.com → API keys. It&apos;s stored only on this
+            Used to summarize recorded calls, read your call notes, and suggest what you could sell or build (Opportunities). Create a key at console.anthropic.com → API keys. It&apos;s stored only on this
             computer, in your data folder.
           </p>
           <div className="flex gap-2">
@@ -50,10 +50,20 @@ export default function SettingsPage() {
               Save
             </Button>
           </div>
+          {saved && cfg.anthropicKeyStatus && (
+            <p className={`text-xs ${cfg.anthropicKeyStatus.ok ? "text-emerald-300" : "text-rose-300"}`}>
+              {cfg.anthropicKeyStatus.ok ? "Key works. Claude is reading your calls." : `Key didn't work: ${cfg.anthropicKeyStatus.error}`}
+            </p>
+          )}
           {saved && (
-            <button name="remove" value="1" className="text-xs text-zinc-500 hover:text-rose-300">
-              Remove saved key
-            </button>
+            <div className="flex items-center gap-4">
+              <button name="test" value="1" className="text-xs text-accent-300 hover:text-accent-400">
+                Test key
+              </button>
+              <button name="remove" value="1" className="text-xs text-zinc-500 hover:text-rose-300">
+                Remove saved key
+              </button>
+            </div>
           )}
         </form>
       </Card>

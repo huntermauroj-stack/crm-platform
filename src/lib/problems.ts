@@ -33,8 +33,11 @@ export async function problemContext(): Promise<string> {
     .join("\n\n");
 }
 
+/** Manually added problems, and analyses saved before ideas existed, have no idea yet. */
+type ProblemInput = Omit<ExtractedProblem, "idea" | "ideaKind"> & Partial<Pick<ExtractedProblem, "idea" | "ideaKind">>;
+
 export async function saveProblems(
-  list: ExtractedProblem[],
+  list: ProblemInput[],
   ctx: { contactId: number | null; activityId?: number | null; recordingId?: number | null; source: "recording" | "notes" | "manual" },
 ) {
   if (!list.length) return 0;
@@ -63,6 +66,8 @@ export async function saveProblems(
       detail: p.detail,
       solvable: p.solvable,
       solvableNote: p.solvableNote,
+      idea: p.idea?.trim() || null,
+      ideaKind: p.ideaKind ?? null,
       status: p.solvable === "yes" ? ("can_solve_now" as const) : ("open" as const),
       source: ctx.source,
       checkedAt: now,
@@ -73,8 +78,9 @@ export async function saveProblems(
 
 const NotesExtraction = z.object({ problems: z.array(ProblemSchema) });
 
-const EXTRACT_SYSTEM = `You read a salesperson's call notes and list the business problems the prospect has. The salesperson runs an AI services business.
-Include problems they can't solve today; those are the most valuable to track. Only include problems actually indicated by the notes. Return an empty list if the notes contain none (for example "no answer" or "left voicemail").
+const EXTRACT_SYSTEM = `You read a salesperson's call notes and list the business problems the prospect has, said or clearly implied. The salesperson runs a web and AI services business for local trades (websites, AI receptionists, lead follow-up, custom GPTs, workflow automation), and wants ideas for anything else they could sell or build.
+Count implied problems too: "does invoices by hand on Sunday nights" is a problem even if the owner didn't complain about it. Include problems they can't solve today; those are the most valuable to track. For each, suggest a concrete idea: a service, a product, or something to build that would fix it.
+Only use what the notes support. Return an empty list if the notes contain nothing about the business (for example "no answer" or "left voicemail").
 Reuse a theme from <existing_themes> whenever one fits, so the same problem groups together across prospects.`;
 
 /** Scan typed call notes that haven't been scanned yet. Returns how many problems were found. */

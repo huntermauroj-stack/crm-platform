@@ -197,6 +197,9 @@ export const recordings = sqliteTable("recordings", {
 export const SOLVABILITY = ["yes", "partially", "no"] as const;
 export type Solvability = (typeof SOLVABILITY)[number];
 
+export const IDEA_KINDS = ["service", "product", "build"] as const;
+export type IdeaKind = (typeof IDEA_KINDS)[number];
+
 export const PROBLEM_STATUSES = ["open", "can_solve_now", "pitched", "solved", "not_a_fit"] as const;
 export type ProblemStatus = (typeof PROBLEM_STATUSES)[number];
 
@@ -216,6 +219,9 @@ export const problems = sqliteTable(
     /** Can it be solved with the offers you had when it was recorded/re-checked? */
     solvable: text("solvable").$type<Solvability>().notNull().default("no"),
     solvableNote: text("solvable_note"),
+    /** Claude's suggestion: a service to sell, a product to offer, or something to build that fixes this. */
+    idea: text("idea"),
+    ideaKind: text("idea_kind").$type<IdeaKind>(),
     status: text("status").$type<ProblemStatus>().notNull().default("open"),
     source: text("source").$type<"recording" | "notes" | "manual">().notNull().default("manual"),
     checkedAt: integer("checked_at", { mode: "timestamp" }),

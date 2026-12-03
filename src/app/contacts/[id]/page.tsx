@@ -194,6 +194,7 @@ export default async function ContactPage({ params }: PageProps<"/contacts/[id]"
                     <div className="text-xs text-zinc-500">
                       {p.theme} · {PROBLEM_STATUS_LABELS[p.status]}
                     </div>
+                    {p.idea && <div className="text-xs text-zinc-300">Idea: {p.idea}</div>}
                   </li>
                 ))}
               </ul>
