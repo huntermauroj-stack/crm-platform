@@ -10,6 +10,9 @@ import { currentOffers } from "@/lib/config";
 import { aiConfigured } from "@/lib/ai";
 import { date, fullName } from "@/lib/format";
 import { PROBLEM_STATUS_LABELS, SOLVABLE_COLORS, SOLVABLE_LABELS } from "@/lib/labels";
+import { ServiceDemand } from "@/components/service-demand";
+import { summarize } from "@/lib/service-signals";
+import { loadSignals } from "@/lib/service-signals-data";
 
 export const metadata = { title: "Opportunities" };
 
@@ -140,6 +143,13 @@ export default async function OpportunitiesPage() {
   const people = distinct(rows.filter((r) => r.status !== "pitched"));
   const offers = currentOffers();
   const ai = aiConfigured();
+  const summaries = summarize(await loadSignals());
+  const ids = [...new Set(summaries.flatMap((x) => x.signals.slice(0, 40).map((g) => g.contactId)).filter((x): x is number => x != null))];
+  const names = new Map(
+    (ids.length ? await db.select({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName }).from(contacts).where(inArray(contacts.id, ids)) : []).map(
+      (c) => [c.id, fullName(c)],
+    ),
+  );
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -159,6 +169,8 @@ export default async function OpportunitiesPage() {
           )
         }
       />
+
+      <ServiceDemand summaries={summaries} names={names} />
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Ready to pitch" value={readyPeople} hint="People you can help now" />

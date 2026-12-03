@@ -5,6 +5,8 @@ import { db } from "@/db";
 import { activities, companies, contacts, deals, listMembers, lists, problems, recordings } from "@/db/schema";
 import { createProblem } from "@/lib/problem-actions";
 import { existingThemes } from "@/lib/problems";
+import { byContact, SERVICE_BY_KEY } from "@/lib/service-signals";
+import { loadSignals } from "@/lib/service-signals-data";
 import { deleteContact, updateContact, removeFromList } from "@/lib/actions";
 import { contactTasks } from "@/lib/task-queries";
 import { fullName, initials, money, relative, telHref, date } from "@/lib/format";
@@ -35,7 +37,7 @@ export default async function ContactPage({ params }: PageProps<"/contacts/[id]"
   const contact = await db.query.contacts.findFirst({ where: eq(contacts.id, id) });
   if (!contact) notFound();
 
-  const [company, acts, contactDeals, taskRows, memberships, allLists, recs, probs, themes] = await Promise.all([
+  const [company, acts, contactDeals, taskRows, memberships, allLists, recs, probs, themes, signals] = await Promise.all([
     contact.companyId ? db.query.companies.findFirst({ where: eq(companies.id, contact.companyId) }) : null,
     db.select().from(activities).where(eq(activities.contactId, id)).orderBy(desc(activities.occurredAt)),
     db.select().from(deals).where(eq(deals.contactId, id)).orderBy(desc(deals.createdAt)),
@@ -49,7 +51,9 @@ export default async function ContactPage({ params }: PageProps<"/contacts/[id]"
     db.select().from(recordings).where(eq(recordings.contactId, id)).orderBy(desc(recordings.createdAt)),
     db.select().from(problems).where(eq(problems.contactId, id)).orderBy(desc(problems.createdAt)),
     existingThemes(),
+    loadSignals(id),
   ]);
+  const couldSell = byContact(signals).get(id) ?? [];
 
   const openTasks = taskRows.filter((t) => !t.completedAt);
   const phone = contact.mobile ?? contact.phone;
@@ -152,6 +156,22 @@ export default async function ContactPage({ params }: PageProps<"/contacts/[id]"
                   </div>
                 )}
               </div>
+            </Card>
+          )}
+
+          {couldSell.length > 0 && (
+            <Card title="Could sell later">
+              <ul className="divide-y divide-ink-700/60">
+                {couldSell.map((c) => (
+                  <li key={c.service} className="space-y-1 px-4 py-2.5 text-sm">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-medium text-zinc-100">{SERVICE_BY_KEY[c.service].name}</span>
+                      <span className="text-right text-[11px] text-zinc-500">{c.labels.join(", ")}</span>
+                    </div>
+                    <p className="text-xs text-zinc-400">&ldquo;{c.quote}&rdquo;</p>
+                  </li>
+                ))}
+              </ul>
             </Card>
           )}
 

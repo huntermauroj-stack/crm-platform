@@ -9,6 +9,8 @@ import { addContactsToList } from "./actions";
 import { writeConfig } from "./config";
 import { aiConfigured } from "./ai";
 import { recheckOpenProblems, saveProblems, scanCallNotes } from "./problems";
+import { SERVICE_BY_KEY, type ServiceKey } from "./service-signals";
+import { loadSignals } from "./service-signals-data";
 
 const refresh = () => revalidatePath("/", "layout");
 
@@ -107,4 +109,22 @@ export async function createListFromTheme(theme: string, readyOnly: boolean) {
 function lowerFirst(s: string) {
   const first = s.split(" ")[0] ?? "";
   return first.length > 1 && first.slice(1) !== first.slice(1).toLowerCase() ? s : s.charAt(0).toLowerCase() + s.slice(1);
+}
+
+/** Make a call list of everyone whose calls point to one of the services you could sell later. */
+export async function createListFromService(key: ServiceKey) {
+  if (!Object.hasOwn(SERVICE_BY_KEY, key)) return;
+  const svc = SERVICE_BY_KEY[key];
+  const ids = [...new Set((await loadSignals()).filter((s) => s.service === key && s.contactId != null).map((s) => s.contactId as number))];
+  const [list] = await db
+    .insert(lists)
+    .values({
+      name: `Pitch: ${svc.name}`,
+      description: `Owners whose calls or notes point to ${svc.name.toLowerCase()}.`,
+      callScript: `Hi {name}, it's Hunter. When we talked before, ${svc.pitch}. Do you have a few minutes this week for me to show you?`,
+    })
+    .returning({ id: lists.id });
+  await addContactsToList(list.id, ids);
+  refresh();
+  redirect(`/lists/${list.id}`);
 }

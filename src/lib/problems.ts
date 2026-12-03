@@ -8,6 +8,7 @@ import { ProblemSchema, type ExtractedProblem } from "./analysis-schema";
 import { currentOffers } from "./config";
 import { ANALYSIS_MODEL, anthropic } from "./ai";
 import { fullName } from "./format";
+import { SERVICES } from "./service-signals";
 
 export async function existingThemes(limit = 80): Promise<string[]> {
   const rows = await db
@@ -25,6 +26,7 @@ export async function problemContext(): Promise<string> {
   const themes = await existingThemes();
   return [
     `<current_offers>\n${offers || "(Not listed yet. Judge solvability against typical AI automation and AI agent services: chat/voice agents, workflow automation, lead follow-up, data entry, reporting.)"}\n</current_offers>`,
+    `<future_services>\nServices the salesperson plans to sell later. When a problem fits one, name it in solvableNote:\n${SERVICES.map((x) => `- ${x.name}: ${x.short}`).join("\n")}\n</future_services>`,
     themes.length ? `<existing_themes>\n${themes.join("\n")}\n</existing_themes>` : "",
   ]
     .filter(Boolean)
