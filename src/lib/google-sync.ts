@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { activities, contacts, tasks } from "@/db/schema";
+import { activities, contacts, tasks, type ContactStatus } from "@/db/schema";
 import { readConfig, writeConfig } from "./config";
 import { gfetch, googleAccount, googleClient } from "./google";
 
@@ -117,6 +117,57 @@ async function syncGmail(sinceDays: number) {
   return added;
 }
 
+/**
+ * Reply labels from the email-blast assistant (n8n) become contact statuses here.
+ * Each labelled reply is applied once (a "note" activity records it), so a status you change
+ * by hand later is never flipped back.
+ */
+const BLAST_LABELS: { label: string; status: ContactStatus | null; note: string; onlyFrom?: ContactStatus[] }[] = [
+  { label: "Blast/Unsubscribe", status: "do_not_contact", note: "Asked not to be emailed again" },
+  { label: "Blast/Booked", status: "opportunity", note: "Booked a Website Preview", onlyFrom: ["prospect", "lead"] },
+  { label: "Blast/Interested", status: "lead", note: "Replied interested", onlyFrom: ["prospect"] },
+  { label: "Blast/Question", status: "lead", note: "Replied with a question", onlyFrom: ["prospect"] },
+  { label: "Blast/Not interested", status: null, note: "Replied not interested" },
+  { label: "Blast/Needs Hunter", status: null, note: "Reply needs you (flagged by the reply assistant)" },
+];
+
+export async function syncBlastLabels(sinceDays: number, get: <T>(url: string) => Promise<T> = gfetch) {
+  const map = await contactEmailMap();
+  if (!map.size) return 0;
+  let applied = 0;
+  for (const rule of BLAST_LABELS) {
+    const q = `label:${rule.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")} newer_than:${sinceDays}d`;
+    const list = await get<GmailList>(`${GMAIL}/messages?${new URLSearchParams({ q, maxResults: "100" })}`);
+    for (const { id } of list.messages ?? []) {
+      const m = await get<GmailMessage>(`${GMAIL}/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`);
+      const h = Object.fromEntries((m.payload?.headers ?? []).map((x) => [x.name.toLowerCase(), x.value]));
+      const c = addresses(h.from).map((a) => map.get(a)).find(Boolean);
+      if (!c) continue;
+      const res = await db
+        .insert(activities)
+        .values({
+          type: "note",
+          contactId: c.id,
+          companyId: c.companyId,
+          subject: `Email blast: ${rule.note}`,
+          body: m.snippet ? decodeEntities(m.snippet) : null,
+          occurredAt: new Date(Number(m.internalDate ?? Date.now())),
+          externalId: `blastlabel:${id}:${rule.label}`,
+        })
+        .onConflictDoNothing()
+        .returning({ id: activities.id });
+      if (!res.length) continue;
+      applied++;
+      if (!rule.status) continue;
+      const [cur] = await db.select({ status: contacts.status }).from(contacts).where(eq(contacts.id, c.id));
+      if (!cur || cur.status === "do_not_contact" || cur.status === "client") continue;
+      if (rule.onlyFrom && !rule.onlyFrom.includes(cur.status)) continue;
+      await db.update(contacts).set({ status: rule.status }).where(eq(contacts.id, c.id));
+    }
+  }
+  return applied;
+}
+
 function decodeEntities(s: string) {
   return s
     .replace(/&#39;/g, "'")
@@ -200,6 +251,8 @@ export function syncGoogle(): Promise<{ emails: number; meetings: number }> {
     try {
       const emails = await syncGmail(Math.min(sinceDays, 365));
       const meetings = await syncCalendar();
+      // Optional: a failure here (for example no Blast/ labels yet) must not fail the sync.
+      await syncBlastLabels(Math.min(Math.max(sinceDays, 14), 60)).catch(() => 0);
       writeConfig({ googleLastSync: { at: Date.now(), emails, meetings } });
       return { emails, meetings };
     } catch (e) {
