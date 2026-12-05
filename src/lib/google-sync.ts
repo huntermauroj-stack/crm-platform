@@ -118,17 +118,18 @@ async function syncGmail(sinceDays: number) {
 }
 
 /**
- * Reply labels from the email-blast assistant (n8n) become contact statuses here.
+ * Reply labels from the pre-launch email reply assistant (n8n) become contact statuses here.
+ * Labels live under "Pre-launch/" in Gmail (older "Blast/" names are still read).
  * Each labelled reply is applied once (a "note" activity records it), so a status you change
  * by hand later is never flipped back.
  */
 const BLAST_LABELS: { label: string; status: ContactStatus | null; note: string; onlyFrom?: ContactStatus[] }[] = [
-  { label: "Blast/Unsubscribe", status: "do_not_contact", note: "Asked not to be emailed again" },
-  { label: "Blast/Booked", status: "opportunity", note: "Booked a Website Preview", onlyFrom: ["prospect", "lead"] },
-  { label: "Blast/Interested", status: "lead", note: "Replied interested", onlyFrom: ["prospect"] },
-  { label: "Blast/Question", status: "lead", note: "Replied with a question", onlyFrom: ["prospect"] },
-  { label: "Blast/Not interested", status: null, note: "Replied not interested" },
-  { label: "Blast/Needs Hunter", status: null, note: "Reply needs you (flagged by the reply assistant)" },
+  { label: "Pre-launch/Unsubscribe", status: "do_not_contact", note: "Asked not to be emailed again" },
+  { label: "Pre-launch/Booked", status: "opportunity", note: "Booked a Website Preview", onlyFrom: ["prospect", "lead"] },
+  { label: "Pre-launch/Interested", status: "lead", note: "Replied interested", onlyFrom: ["prospect"] },
+  { label: "Pre-launch/Question", status: "lead", note: "Replied with a question", onlyFrom: ["prospect"] },
+  { label: "Pre-launch/Not interested", status: null, note: "Replied not interested" },
+  { label: "Pre-launch/Needs Hunter", status: null, note: "Reply needs you (flagged by the reply assistant)" },
 ];
 
 export async function syncBlastLabels(sinceDays: number, get: <T>(url: string) => Promise<T> = gfetch) {
@@ -136,7 +137,9 @@ export async function syncBlastLabels(sinceDays: number, get: <T>(url: string) =
   if (!map.size) return 0;
   let applied = 0;
   for (const rule of BLAST_LABELS) {
-    const q = `label:${rule.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")} newer_than:${sinceDays}d`;
+    const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const oldName = rule.label.replace(/^Pre-launch\//, "Blast/");
+    const q = `{label:${slug(rule.label)} label:${slug(oldName)}} newer_than:${sinceDays}d`;
     const list = await get<GmailList>(`${GMAIL}/messages?${new URLSearchParams({ q, maxResults: "100" })}`);
     for (const { id } of list.messages ?? []) {
       const m = await get<GmailMessage>(`${GMAIL}/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`);
@@ -149,7 +152,7 @@ export async function syncBlastLabels(sinceDays: number, get: <T>(url: string) =
           type: "note",
           contactId: c.id,
           companyId: c.companyId,
-          subject: `Email blast: ${rule.note}`,
+          subject: `Pre-launch email: ${rule.note}`,
           body: m.snippet ? decodeEntities(m.snippet) : null,
           occurredAt: new Date(Number(m.internalDate ?? Date.now())),
           externalId: `blastlabel:${id}:${rule.label}`,
@@ -251,7 +254,7 @@ export function syncGoogle(): Promise<{ emails: number; meetings: number }> {
     try {
       const emails = await syncGmail(Math.min(sinceDays, 365));
       const meetings = await syncCalendar();
-      // Optional: a failure here (for example no Blast/ labels yet) must not fail the sync.
+      // Optional: a failure here (for example no Pre-launch/ labels yet) must not fail the sync.
       await syncBlastLabels(Math.min(Math.max(sinceDays, 14), 60)).catch(() => 0);
       writeConfig({ googleLastSync: { at: Date.now(), emails, meetings } });
       return { emails, meetings };
