@@ -577,6 +577,29 @@ export const approvals = sqliteTable(
 export type AgentActivity = typeof agentActivity.$inferSelect;
 export type Approval = typeof approvals.$inferSelect;
 
+/** Messages Hunter sends to Claude (the project manager) or a department from the Team page. */
+export const teamMessages = sqliteTable(
+  "team_messages",
+  {
+    id: id(),
+    /** Short id sent to Claude so its reply can find this message (r_xxxxxxxx). */
+    ref: text("ref").notNull(),
+    /** "Project manager" or one of DEPARTMENTS. */
+    toWho: text("to_who").notNull(),
+    text: text("text").notNull(),
+    status: text("status").$type<"sending" | "sent" | "failed" | "answered">().notNull().default("sending"),
+    sessionUrl: text("session_url"),
+    error: text("error"),
+    reply: text("reply"),
+    replyLink: text("reply_link"),
+    repliedAt: integer("replied_at", { mode: "timestamp" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("team_messages_ref_idx").on(t.ref), index("team_messages_when_idx").on(t.createdAt)],
+);
+
+export type TeamMessage = typeof teamMessages.$inferSelect;
+
 export const CONTRACT_STATUSES = ["draft", "sent", "signed", "void"] as const;
 export type ContractStatus = (typeof CONTRACT_STATUSES)[number];
 

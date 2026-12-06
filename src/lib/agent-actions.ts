@@ -58,3 +58,39 @@ export async function saveAgentFeed(fd: FormData) {
   }
   refresh();
 }
+
+// ---------- Direct the team (messages to Claude) ----------
+
+export async function sendDirection(fd: FormData) {
+  const { isRecipient, sendTeamMessage } = await import("./team-messages");
+  const toWho = String(fd.get("to") ?? "");
+  const text = String(fd.get("text") ?? "").trim();
+  if (!text || !isRecipient(toWho)) return;
+  await sendTeamMessage(toWho, text.slice(0, 8000));
+  revalidatePath("/team");
+}
+
+export async function resendDirection(id: number) {
+  const { resendTeamMessage } = await import("./team-messages");
+  await resendTeamMessage(id);
+  revalidatePath("/team");
+}
+
+export async function saveClaudeLink(fd: FormData) {
+  const { validFireUrl, fireClaude } = await import("./team-messages");
+  if (fd.get("remove")) {
+    writeConfig({ claudeFireUrl: undefined, claudeFireToken: undefined, claudeLastCheck: undefined });
+  } else {
+    const url = String(fd.get("claudeFireUrl") ?? "").trim();
+    const token = String(fd.get("claudeFireToken") ?? "").trim();
+    if (url && !validFireUrl(url))
+      throw new Error("That isn't a Claude fire URL. It looks like https://api.anthropic.com/v1/claude_code/routines/trig_.../fire");
+    if (token && !token.startsWith("sk-ant-")) throw new Error("That isn't a Claude task token. It starts with sk-ant-oat01-");
+    writeConfig({ ...(url ? { claudeFireUrl: url } : {}), ...(token ? { claudeFireToken: token } : {}) });
+    if (fd.get("test")) {
+      const r = await fireClaude("To: Project manager · Rapport link test\n\nTest message from Rapport Settings to check the link works. No work needed; just reply in the project chat: \"From Rapport: link works.\"");
+      writeConfig({ claudeLastCheck: r.ok ? { at: Date.now(), ok: true } : { at: Date.now(), ok: false, error: r.error } });
+    }
+  }
+  refresh();
+}
