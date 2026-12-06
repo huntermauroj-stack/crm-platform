@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { desc, eq, inArray } from "drizzle-orm";
+import { desc, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
-import { contacts, contracts } from "@/db/schema";
-import { createContract } from "@/lib/contract-actions";
+import { companies, contacts, contracts } from "@/db/schema";
+import { ContactPicker } from "@/components/contracts/contact-picker";
 import { CONTRACT_STATUS_COLORS, CONTRACT_STATUS_LABELS, parseFields } from "@/lib/contract-defs";
 import { PLAN_INFO } from "@/lib/billing-defs";
-import { Badge, Button, Card, Empty, PageHeader, Select, Stat } from "@/components/ui";
+import { Badge, Card, Empty, PageHeader, Stat } from "@/components/ui";
 import { date, fullName, relative } from "@/lib/format";
 
 export const metadata = { title: "Contracts" };
@@ -19,14 +19,13 @@ export default async function ContractsPage() {
       .leftJoin(contacts, eq(contacts.id, contracts.contactId))
       .orderBy(desc(contracts.updatedAt)),
     db
-      .select({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName, status: contacts.status })
+      .select({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName, status: contacts.status, company: companies.name })
       .from(contacts)
-      .where(inArray(contacts.status, ["opportunity", "lead", "client", "prospect"]))
-      .orderBy(contacts.firstName),
+      .leftJoin(companies, eq(companies.id, contacts.companyId))
+      .where(ne(contacts.status, "do_not_contact"))
+      .orderBy(desc(contacts.updatedAt), desc(contacts.id)),
   ]);
   const count = (s: string) => rows.filter((r) => r.c.status === s).length;
-  const order: Record<string, number> = { opportunity: 0, lead: 1, client: 2, prospect: 3 };
-  people.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -70,28 +69,7 @@ export default async function ContractsPage() {
           )}
         </Card>
         <Card title="New contract">
-          <form
-            action={async (fd: FormData) => {
-              "use server";
-              await createContract(Number(fd.get("contactId")) || null);
-            }}
-            className="space-y-3 p-4"
-          >
-            <Select name="contactId" defaultValue="">
-              <option value="">Blank (no contact)</option>
-              {people.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {fullName(p)} · {p.status}
-                </option>
-              ))}
-            </Select>
-            <p className="text-xs text-zinc-500">
-              Rapport fills in the business, owner, email, phone, address and plan from the contact, their company and their latest deal. Your own details are remembered from the last contract.
-            </p>
-            <Button variant="primary" className="w-full">
-              Build contract →
-            </Button>
-          </form>
+          <ContactPicker people={people.map((p) => ({ id: p.id, name: fullName(p), company: p.company, status: p.status }))} />
         </Card>
       </div>
     </div>
