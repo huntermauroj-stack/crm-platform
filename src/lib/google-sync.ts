@@ -1,4 +1,6 @@
 import "server-only";
+import { fireAutomations } from "./automations";
+import { logChange } from "./change-log";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { activities, contacts, tasks, type ContactStatus } from "@/db/schema";
@@ -166,6 +168,8 @@ export async function syncBlastLabels(sinceDays: number, get: <T>(url: string) =
       if (!cur || cur.status === "do_not_contact" || cur.status === "client") continue;
       if (rule.onlyFrom && !rule.onlyFrom.includes(cur.status)) continue;
       await db.update(contacts).set({ status: rule.status }).where(eq(contacts.id, c.id));
+      await logChange({ actor: "sync", actorName: "Gmail labels", entity: "contact", entityId: c.id, label: h.from ?? null, field: "status", before: cur.status, after: rule.status });
+      await fireAutomations({ trigger: "contact_status", value: rule.status, contactId: c.id });
     }
   }
   return applied;

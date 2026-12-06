@@ -36,6 +36,13 @@
       "when": 1796329072868,
       "tag": "0004_problem_ideas",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796538397892,
+      "tag": "0005_automations",
+      "breakpoints": true
     }
   ]
 }

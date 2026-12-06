@@ -19,6 +19,8 @@ const NAV: { href: string; label: string; icon: IconName; group?: string }[] = [
   { href: "/clients", label: "Clients", icon: "target" },
   { href: "/opportunities", label: "Opportunities", icon: "sparkles" },
   { href: "/recordings", label: "Call recordings", icon: "mic" },
+  { href: "/automations", label: "Automations", icon: "sparkles", group: "Run the business" },
+  { href: "/changes", label: "Change log", icon: "clock" },
   { href: "/settings", label: "Settings", icon: "settings", group: " " },
 ];
 

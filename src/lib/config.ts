@@ -43,6 +43,10 @@ type AppConfig = {
   opportunityError?: string;
   /** Result of the last key check on save. */
   anthropicKeyStatus?: { at: number; ok: boolean; error?: string };
+  /** Stop all automation rules. */
+  automationsPaused?: boolean;
+  /** Departments whose automation rules are paused. */
+  automationPausedDepartments?: string[];
 };
 
 const file = () => path.join(DATA_DIR, "config.json");

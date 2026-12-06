@@ -6,5 +6,7 @@ export async function register() {
     await rescoreAll().catch((e) => console.error("Lead scoring failed", e));
     const { startGoogleSyncTimer } = await import("./lib/google-sync");
     startGoogleSyncTimer();
+    const { startAutomationTimer } = await import("./lib/automations");
+    startAutomationTimer();
   }
 }

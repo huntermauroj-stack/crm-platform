@@ -23,6 +23,8 @@ import {
 import { addDays, fullName, parseDateInput } from "./format";
 import { OUTCOME_FOLLOW_UP_DAYS, OUTCOME_LABELS } from "./labels";
 import { leadScore } from "./lead-score";
+import { fireAutomations } from "./automations";
+import { logChange } from "./change-log";
 
 function str(fd: FormData, key: string): string | null {
   const v = fd.get(key);
@@ -85,29 +87,49 @@ export async function createContact(fd: FormData) {
   const [row] = await db
     .insert(contacts)
     .values({ ...withScore(contactFields(fd)), companyId })
-    .returning({ id: contacts.id });
+    .returning({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName });
   const listId = num(fd, "listId");
   if (listId) await addContactsToList(listId, [row.id]);
+  await logChange({ entity: "contact", entityId: row.id, label: fullName(row), field: "created" });
+  await fireAutomations({ trigger: "contact_created", contactId: row.id });
   refresh();
   redirect(`/contacts/${row.id}`);
 }
 
 export async function updateContact(id: number, fd: FormData) {
   const companyId = await findOrCreateCompany(str(fd, "companyName"));
+  const before = await db.query.contacts.findFirst({ where: eq(contacts.id, id) });
+  const fields = withScore(contactFields(fd));
   await db
     .update(contacts)
-    .set({ ...withScore(contactFields(fd)), companyId, nextFollowUpAt: parseDateInput(fd.get("nextFollowUpAt")), updatedAt: new Date() })
+    .set({ ...fields, companyId, nextFollowUpAt: parseDateInput(fd.get("nextFollowUpAt")), updatedAt: new Date() })
     .where(eq(contacts.id, id));
+  if (before && before.status !== fields.status) await statusChanged(id, fullName(fields), before.status, fields.status);
   refresh();
 }
 
 export async function setContactStatus(id: number, status: ContactStatus) {
+  const before = await db.query.contacts.findFirst({ where: eq(contacts.id, id) });
   await db.update(contacts).set({ status, updatedAt: new Date() }).where(eq(contacts.id, id));
+  if (before && before.status !== status) await statusChanged(id, fullName(before), before.status, status);
   refresh();
 }
 
+async function statusChanged(id: number, label: string, before: ContactStatus, after: ContactStatus, actor: "you" | "sync" = "you") {
+  await logChange({ actor, entity: "contact", entityId: id, label, field: "status", before, after });
+  await fireAutomations({ trigger: "contact_status", value: after, contactId: id });
+}
+
+async function stageChanged(deal: { id: number; name: string; contactId: number | null }, before: DealStage | null, after: DealStage) {
+  if (before === after) return;
+  await logChange({ entity: "deal", entityId: deal.id, label: deal.name, field: before ? "stage" : "created", before, after });
+  await fireAutomations({ trigger: "deal_stage", value: after, dealId: deal.id, contactId: deal.contactId });
+}
+
 export async function deleteContact(id: number) {
+  const c = await db.query.contacts.findFirst({ where: eq(contacts.id, id) });
   await db.delete(contacts).where(eq(contacts.id, id));
+  if (c) await logChange({ entity: "contact", entityId: id, label: fullName(c), field: "deleted" });
   refresh();
   redirect("/contacts");
 }
@@ -156,7 +178,7 @@ export async function createDeal(fd: FormData) {
     const c = await db.query.contacts.findFirst({ where: eq(contacts.id, contactId) });
     companyId = c?.companyId ?? null;
   }
-  await db.insert(deals).values({
+  const [created] = await db.insert(deals).values({
     name: str(fd, "name") ?? "New deal",
     stage: DEAL_STAGES.includes(stage) ? stage : "new_lead",
     value: num(fd, "value"),
@@ -166,13 +188,15 @@ export async function createDeal(fd: FormData) {
     companyId,
     expectedCloseAt: parseDateInput(fd.get("expectedCloseAt")),
     notes: str(fd, "notes"),
-  });
-  if (contactId) await bumpStatusForStage(contactId, stage);
+  }).returning({ id: deals.id, name: deals.name, contactId: deals.contactId, stage: deals.stage });
+  if (contactId) await bumpStatusForStage(contactId, created.stage);
+  await stageChanged(created, null, created.stage);
   refresh();
 }
 
 export async function updateDeal(id: number, fd: FormData) {
   const stage = str(fd, "stage") as DealStage;
+  const prev = await db.query.deals.findFirst({ where: eq(deals.id, id) });
   await db
     .update(deals)
     .set({
@@ -188,11 +212,13 @@ export async function updateDeal(id: number, fd: FormData) {
     .where(eq(deals.id, id));
   const d = await db.query.deals.findFirst({ where: eq(deals.id, id) });
   if (d?.contactId) await bumpStatusForStage(d.contactId, d.stage);
+  if (d && prev) await stageChanged(d, prev.stage, d.stage);
   refresh();
 }
 
 export async function moveDeal(id: number, stage: DealStage, beforeId: number | null) {
   if (!DEAL_STAGES.includes(stage)) return;
+  const prev = await db.query.deals.findFirst({ where: eq(deals.id, id) });
   const inStage = await db
     .select({ id: deals.id })
     .from(deals)
@@ -211,11 +237,14 @@ export async function moveDeal(id: number, stage: DealStage, beforeId: number | 
   });
   const d = await db.query.deals.findFirst({ where: eq(deals.id, id) });
   if (d?.contactId) await bumpStatusForStage(d.contactId, stage);
+  if (d && prev) await stageChanged(d, prev.stage, stage);
   refresh();
 }
 
 export async function deleteDeal(id: number) {
+  const d = await db.query.deals.findFirst({ where: eq(deals.id, id) });
   await db.delete(deals).where(eq(deals.id, id));
+  if (d) await logChange({ entity: "deal", entityId: id, label: d.name, field: "deleted", before: d.stage });
   refresh();
 }
 
@@ -233,6 +262,7 @@ async function bumpStatus(contactId: number, target: ContactStatus) {
   if (!c || c.status === "do_not_contact") return;
   if (STATUS_RANK[target] > STATUS_RANK[c.status]) {
     await db.update(contacts).set({ status: target, updatedAt: new Date() }).where(eq(contacts.id, contactId));
+    await statusChanged(contactId, fullName(c), c.status, target);
   }
 }
 
@@ -317,22 +347,31 @@ export async function logCall(input: LogCallInput) {
       where: and(eq(deals.contactId, contactId), sql`${deals.stage} not in ('won','lost')`),
     });
     if (open) {
-      if (["new_lead", "contacted"].includes(open.stage))
+      if (["new_lead", "contacted"].includes(open.stage)) {
         await db.update(deals).set({ stage: "discovery", updatedAt: now }).where(eq(deals.id, open.id));
+        await stageChanged(open, open.stage, "discovery");
+      }
     } else {
       let name = fullName(contact);
       if (contact.companyId) {
         const co = await db.query.companies.findFirst({ where: eq(companies.id, contact.companyId) });
         if (co) name = co.name;
       }
-      await db.insert(deals).values({ name, contactId, companyId: contact.companyId, stage: "discovery" });
+      const [nd] = await db
+        .insert(deals)
+        .values({ name, contactId, companyId: contact.companyId, stage: "discovery" })
+        .returning({ id: deals.id, name: deals.name, contactId: deals.contactId });
+      await stageChanged(nd, null, "discovery");
     }
   }
   if (outcome === "not_interested") {
     const open = await db.query.deals.findFirst({
       where: and(eq(deals.contactId, contactId), sql`${deals.stage} in ('new_lead','contacted')`),
     });
-    if (open) await db.update(deals).set({ stage: "lost", updatedAt: now }).where(eq(deals.id, open.id));
+    if (open) {
+      await db.update(deals).set({ stage: "lost", updatedAt: now }).where(eq(deals.id, open.id));
+      await stageChanged(open, open.stage, "lost");
+    }
   }
 
   if (input.listId) {
@@ -349,6 +388,7 @@ export async function logCall(input: LogCallInput) {
       .where(and(eq(listMembers.listId, input.listId), eq(listMembers.contactId, contactId)));
   }
 
+  await fireAutomations({ trigger: "call_logged", value: outcome, contactId });
   refresh();
   return { activityId: activity.id };
 }
@@ -399,6 +439,7 @@ export async function toggleTask(id: number) {
   const t = await db.query.tasks.findFirst({ where: eq(tasks.id, id) });
   if (!t) return;
   await db.update(tasks).set({ completedAt: t.completedAt ? null : new Date() }).where(eq(tasks.id, id));
+  if (!t.completedAt) await fireAutomations({ trigger: "task_done", value: t.title, contactId: t.contactId, dealId: t.dealId });
   refresh();
 }
 

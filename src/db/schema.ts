@@ -258,3 +258,80 @@ export const emailCampaigns = sqliteTable("email_campaigns", {
   body: text("body").notNull(),
   createdAt: createdAt(),
 });
+
+/**
+ * "When this happens, do that" rules. Triggers and actions are defined in src/lib/automation-defs.ts;
+ * the engine that runs them is src/lib/automations.ts.
+ */
+export const automationRules = sqliteTable("automation_rules", {
+  id: id(),
+  name: text("name").notNull(),
+  /** Which department owns the rule (Lead Finder, Sales Support, Delivery, Marketing, Finance, Maintenance). */
+  department: text("department").notNull().default("Sales Support"),
+  trigger: text("trigger").notNull(),
+  /** Narrows the trigger: a deal stage, call outcome, contact status, or text a task title contains. Empty = any. */
+  triggerValue: text("trigger_value"),
+  /** For time-based triggers: how many days. */
+  days: integer("days"),
+  /** Only run for contacts with this status. */
+  onlyStatus: text("only_status"),
+  /** Only run for contacts with this tag. */
+  onlyTag: text("only_tag"),
+  /** JSON array of AutomationAction. */
+  actions: text("actions").notNull().default("[]"),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  runCount: integer("run_count").notNull().default(0),
+  lastRunAt: integer("last_run_at", { mode: "timestamp" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** One time a rule ran, for the history list and so time-based rules fire once per contact or deal. */
+export const automationRuns = sqliteTable(
+  "automation_runs",
+  {
+    id: id(),
+    ruleId: integer("rule_id")
+      .notNull()
+      .references(() => automationRules.id, { onDelete: "cascade" }),
+    trigger: text("trigger").notNull(),
+    contactId: integer("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+    dealId: integer("deal_id").references(() => deals.id, { onDelete: "set null" }),
+    ok: integer("ok", { mode: "boolean" }).notNull().default(true),
+    /** What the rule did, in plain words. */
+    detail: text("detail"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("automation_runs_rule_contact_idx").on(t.ruleId, t.contactId),
+    index("automation_runs_rule_deal_idx").on(t.ruleId, t.dealId),
+    index("automation_runs_created_idx").on(t.createdAt),
+  ],
+);
+
+export type AutomationRule = typeof automationRules.$inferSelect;
+export type AutomationRun = typeof automationRuns.$inferSelect;
+
+/** Who changed what: you, an automation rule, Gmail sync, or an agent. Status and stage changes can be undone. */
+export const changeLog = sqliteTable(
+  "change_log",
+  {
+    id: id(),
+    /** "you", "automation", "sync", "agent", "form" */
+    actor: text("actor").notNull().default("you"),
+    /** Rule or agent name when the actor isn't you. */
+    actorName: text("actor_name"),
+    entity: text("entity").$type<"contact" | "deal" | "task" | "company" | "invoice" | "project">().notNull(),
+    entityId: integer("entity_id"),
+    /** Readable name of the record at the time, e.g. "Joe Smith" or "Smith Plumbing". */
+    label: text("label"),
+    /** created, deleted, status, stage, tags, ... */
+    field: text("field").notNull(),
+    before: text("before"),
+    after: text("after"),
+    undoneAt: integer("undone_at", { mode: "timestamp" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("change_log_created_idx").on(t.createdAt), index("change_log_entity_idx").on(t.entity, t.entityId)],
+);
+export type ChangeLogEntry = typeof changeLog.$inferSelect;
