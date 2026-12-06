@@ -90,3 +90,10 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
 
 /* Thin scrollbar for the sidebar */
 .os-scroll { scrollbar-width: thin; scrollbar-color: #2a363c transparent; }
+
+/* Phones: wide tables scroll sideways inside their card instead of stretching the page. */
+@media (max-width: 767px) {
+  main table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  /* 16px inputs stop iOS from zooming in on focus. */
+  main input:not([type="checkbox"]):not([type="radio"]), main select, main textarea { font-size: 16px; }
+}

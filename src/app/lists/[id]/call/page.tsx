@@ -106,15 +106,23 @@ export default async function CallPage({ params }: PageProps<"/lists/[id]/call">
                 </div>
               </div>
               {phone ? (
-                <div className="flex items-center gap-4">
-                  <div className="text-right">
-                    <a href={telHref(phone)} className="block text-2xl font-semibold tabular-nums tracking-tight text-emerald-300 hover:text-emerald-200">
-                      {phone}
-                    </a>
-                    <span className="text-xs text-zinc-500">Scan to dial on your phone →</span>
+                <>
+                  <a
+                    href={telHref(phone)}
+                    className="flex w-full items-center justify-center gap-2 rounded-full bg-emerald-400 py-3.5 text-lg font-semibold tabular-nums text-[#030d11] active:bg-emerald-300 md:hidden"
+                  >
+                    Tap to call {phone}
+                  </a>
+                  <div className="hidden items-center gap-4 md:flex">
+                    <div className="text-right">
+                      <a href={telHref(phone)} className="block text-2xl font-semibold tabular-nums tracking-tight text-emerald-300 hover:text-emerald-200">
+                        {phone}
+                      </a>
+                      <span className="text-xs text-zinc-500">Scan to dial on your phone →</span>
+                    </div>
+                    {qr && <div className="size-24 rounded-lg bg-ink-850 p-1.5 ring-1 ring-ink-600" dangerouslySetInnerHTML={{ __html: qr }} />}
                   </div>
-                  {qr && <div className="size-24 rounded-lg bg-ink-850 p-1.5 ring-1 ring-ink-600" dangerouslySetInnerHTML={{ __html: qr }} />}
-                </div>
+                </>
               ) : (
                 <div className="text-sm text-rose-300">No phone number on file</div>
               )}

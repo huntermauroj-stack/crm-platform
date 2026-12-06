@@ -9,21 +9,25 @@ import { GoogleConnectButtons } from "@/components/google-connect";
 import { dateTime } from "@/lib/format";
 import { saveAgentFeed, syncFeedNow } from "@/lib/agent-actions";
 import { MotionToggle } from "@/components/os/motion-toggle";
+import { PhoneAccessCard } from "@/components/phone-access-card";
+import { headers } from "next/headers";
+import { isLocalRequest } from "@/lib/phone-access";
 
 export const metadata = { title: "Settings" };
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-3 gap-4 px-4 py-3 text-sm">
+    <div className="grid gap-1 px-4 py-3 text-sm sm:grid-cols-3 sm:gap-4">
       <div className="text-zinc-400">{label}</div>
-      <div className="col-span-2 text-zinc-200">{children}</div>
+      <div className="break-words text-zinc-200 sm:col-span-2">{children}</div>
     </div>
   );
 }
 
 export const dynamic = "force-dynamic";
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
+  const onPc = isLocalRequest(await headers());
   const ai = aiConfigured();
   const cfg = readConfig();
   const saved = cfg.anthropicApiKey;
@@ -33,6 +37,19 @@ export default function SettingsPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader title="Settings" />
+
+      {onPc ? (
+        <PhoneAccessCard />
+      ) : (
+        <Card title="This phone">
+          <form method="post" action="/api/phone-logout" className="flex items-center justify-between gap-3 p-4 text-sm text-zinc-300">
+            <span>Phone access is managed from Rapport on your PC.</span>
+            <Button type="submit" variant="danger">
+              Sign out
+            </Button>
+          </form>
+        </Card>
+      )}
 
       <Card title="Anthropic API key">
         <form action={saveApiKey} className="space-y-3 p-4">
