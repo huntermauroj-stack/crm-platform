@@ -7,7 +7,7 @@ import { saveApiKey, saveGoogleClient } from "@/lib/settings-actions";
 import { googleAccount, googleClient } from "@/lib/google";
 import { GoogleConnectButtons } from "@/components/google-connect";
 import { dateTime } from "@/lib/format";
-import { saveAgentFeed, syncFeedNow } from "@/lib/agent-actions";
+import { saveAgentFeed, saveClaudeLink, syncFeedNow } from "@/lib/agent-actions";
 import { MotionToggle } from "@/components/os/motion-toggle";
 import { PhoneAccessCard } from "@/components/phone-access-card";
 import { headers } from "next/headers";
@@ -133,6 +133,55 @@ export default async function SettingsPage() {
           )}
         </div>
       </Card>
+
+      <div id="claude-link">
+        <Card title="Claude link (talk to your team)">
+          <div className="space-y-3 p-4">
+            <p className="text-sm text-zinc-400">
+              Lets you message Claude, your project manager, or any department from the Team page. Each message goes straight to your Claude project, where the work
+              gets done, usually within a minute. It uses your normal Claude plan, and Claude allows up to 30 messages an hour.
+            </p>
+            <ol className="list-decimal space-y-1 pl-5 text-sm text-zinc-400">
+              <li>
+                Open{" "}
+                <a href="https://claude.ai/code/routines" target="_blank" rel="noreferrer" className="text-accent-400 hover:underline">
+                  claude.ai/code/routines
+                </a>{" "}
+                and open the task named &ldquo;Rapport OS &rarr; Claude (Team page messages)&rdquo;.
+              </li>
+              <li>Click Edit, then the + next to Trigger, and pick API. Click Generate token.</li>
+              <li>Copy the Fire URL and the token (it shows only once) into the boxes below.</li>
+            </ol>
+            <form action={saveClaudeLink} className="space-y-3">
+              <Input name="claudeFireUrl" placeholder="https://api.anthropic.com/v1/claude_code/routines/trig_.../fire" defaultValue={cfg.claudeFireUrl ?? ""} />
+              <Input
+                name="claudeFireToken"
+                type="password"
+                placeholder={cfg.claudeFireToken ? "Token saved (type to replace)" : "Token (sk-ant-oat01-...)"}
+                autoComplete="off"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="primary">Save</Button>
+                <Button name="test" value="1">
+                  Save and send a test message
+                </Button>
+                {cfg.claudeFireUrl && (
+                  <Button name="remove" value="1" variant="ghost">
+                    Disconnect
+                  </Button>
+                )}
+              </div>
+            </form>
+            {cfg.claudeLastCheck && (
+              <p className={cfg.claudeLastCheck.ok ? "text-xs text-lime-300" : "text-xs text-red-400"}>
+                {cfg.claudeLastCheck.ok
+                  ? `Test sent ${dateTime(new Date(cfg.claudeLastCheck.at))}. Claude will answer in your project chat.`
+                  : `Test failed ${dateTime(new Date(cfg.claudeLastCheck.at))}: ${cfg.claudeLastCheck.error}`}
+              </p>
+            )}
+          </div>
+        </Card>
+      </div>
 
       <div id="agent-feed">
         <Card title="Agent feed (n8n)">
