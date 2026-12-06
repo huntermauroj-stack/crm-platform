@@ -26,7 +26,7 @@ export type MapsPlace = {
 
 type OutscraperResponse = { id?: string; status?: string; results_location?: string; data?: unknown; errorMessage?: string; error?: string };
 
-const API = "https://api.app.outscraper.com";
+const API = process.env.OUTSCRAPER_API_BASE || "https://api.app.outscraper.com";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function outscraperKey() {
@@ -60,7 +60,7 @@ export async function searchMaps(queries: string[], limitPerQuery: number, onPro
   let body = await call(`${API}/maps/search-v3?${p}`, key);
   const started = Date.now();
   while (body.status && body.status.toLowerCase() === "pending") {
-    if (Date.now() - started > 8 * 60_000) throw new Error("Outscraper is taking longer than 8 minutes. Try fewer cities or a smaller limit.");
+    if (Date.now() - started > 30 * 60_000) throw new Error("Outscraper is taking longer than 30 minutes. Try fewer cities or trades, or a smaller limit.");
     onProgress?.("Waiting for Google Maps results…");
     await sleep(4000);
     body = await call(body.results_location || `${API}/requests/${body.id}`, key);
@@ -70,6 +70,49 @@ export async function searchMaps(queries: string[], limitPerQuery: number, onPro
   const places = (data.every(Array.isArray) ? (data as unknown[][]).flat() : data) as MapsPlace[];
   logUsage(places.length);
   return places.filter((x) => x && typeof x === "object" && x.name);
+}
+
+/**
+ * Looks up the newest Google review for each place (1 review per place, so about $3 per 1,000 places after
+ * Outscraper's 500 free reviews a month). Returns place_id -> date of the newest review, or null when it has none.
+ */
+export async function newestReviewDates(placeIds: string[], onProgress?: (msg: string) => void): Promise<Map<string, Date | null>> {
+  const key = outscraperKey();
+  const out = new Map<string, Date | null>();
+  if (!key || !placeIds.length) return out;
+  for (let i = 0; i < placeIds.length; i += 50) {
+    const chunk = placeIds.slice(i, i + 50);
+    const p = new URLSearchParams({ reviewsLimit: "1", sort: "newest", language: "en", async: "true", ignoreEmpty: "false" });
+    for (const id of chunk) p.append("query", id);
+    let body = await call(`${API}/maps/reviews-v3?${p}`, key);
+    const started = Date.now();
+    while (body.status && body.status.toLowerCase() === "pending") {
+      if (Date.now() - started > 10 * 60_000) throw new Error("Outscraper reviews check took longer than 10 minutes.");
+      onProgress?.("Checking newest reviews…");
+      await sleep(4000);
+      body = await call(body.results_location || `${API}/requests/${body.id}`, key);
+    }
+    const data = Array.isArray(body.data) ? body.data : [];
+    const places = (data.every(Array.isArray) ? (data as unknown[][]).flat() : data) as {
+      place_id?: string;
+      google_id?: string;
+      query?: string;
+      reviews_data?: { review_timestamp?: number; review_datetime_utc?: string }[];
+    }[];
+    places.forEach((pl, n) => {
+      const id = pl?.place_id || pl?.query || chunk[n];
+      if (!id) return;
+      const r = pl.reviews_data?.[0];
+      let d: Date | null = null;
+      if (r?.review_timestamp) d = new Date(r.review_timestamp * 1000);
+      else if (r?.review_datetime_utc) {
+        const t = Date.parse(r.review_datetime_utc.replace(/^(\d{2})\/(\d{2})\/(\d{4})/, "$3-$1-$2"));
+        if (!Number.isNaN(t)) d = new Date(t);
+      }
+      out.set(id, d);
+    });
+  }
+  return out;
 }
 
 /** Keeps a 30-day tally of businesses pulled, to show against Outscraper's 500 free a month. */
