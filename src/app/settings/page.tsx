@@ -7,6 +7,8 @@ import { saveApiKey, saveGoogleClient } from "@/lib/settings-actions";
 import { googleAccount, googleClient } from "@/lib/google";
 import { GoogleConnectButtons } from "@/components/google-connect";
 import { dateTime } from "@/lib/format";
+import { saveAgentFeed, syncFeedNow } from "@/lib/agent-actions";
+import { MotionToggle } from "@/components/os/motion-toggle";
 
 export const metadata = { title: "Settings" };
 
@@ -112,6 +114,53 @@ export default function SettingsPage() {
               <GoogleConnectButtons connected={Boolean(gAccount)} />
             </div>
           )}
+        </div>
+      </Card>
+
+      <div id="agent-feed">
+        <Card title="Agent feed (n8n)">
+          <div className="space-y-3 p-4">
+            <p className="text-sm text-zinc-400">
+              Your AI team reports here. Rapport checks this n8n address every 15 minutes for new activity and approvals, and sends back your OKs and the Pause / Stop all
+              switches. Rapport always calls out; nothing on the internet can reach into this PC.
+            </p>
+            <form action={saveAgentFeed} className="space-y-3">
+              <Input name="agentFeedUrl" placeholder="https://your-n8n/webhook/rapport-feed" defaultValue={cfg.agentFeedUrl ?? ""} />
+              <Input name="agentFeedToken" type="password" placeholder={cfg.agentFeedToken ? "Secret saved (type to replace)" : "Shared secret (optional)"} autoComplete="off" />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="primary">Save and sync</Button>
+                {cfg.agentFeedUrl && (
+                  <Button name="remove" value="1" variant="ghost">
+                    Disconnect
+                  </Button>
+                )}
+              </div>
+            </form>
+            {cfg.agentFeedUrl && (
+              <div className="flex items-center gap-3 text-xs text-zinc-500">
+                {cfg.agentFeedLastSync ? (
+                  cfg.agentFeedLastSync.error ? (
+                    <span className="text-red-400">Last try {dateTime(new Date(cfg.agentFeedLastSync.at))}: {cfg.agentFeedLastSync.error}</span>
+                  ) : (
+                    <span>
+                      Last synced {dateTime(new Date(cfg.agentFeedLastSync.at))}: {cfg.agentFeedLastSync.activity} updates, {cfg.agentFeedLastSync.approvals} approvals
+                    </span>
+                  )
+                ) : (
+                  <span>Not synced yet</span>
+                )}
+                <form action={syncFeedNow}>
+                  <Button size="sm">Sync now</Button>
+                </form>
+              </div>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      <Card title="Look">
+        <div className="p-4">
+          <MotionToggle />
         </div>
       </Card>
 

@@ -1,5 +1,6 @@
 "use server";
 
+import { logActivity } from "./agent-feed";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { contacts, lists } from "@/db/schema";
@@ -205,6 +206,13 @@ export async function addFoundLeads(input: { leads: FoundLead[]; listId?: number
     };
   });
   const result = await importContacts(rows, { source: "Lead Finder (Google Maps)", listId });
+  await logActivity({
+    department: "Lead Finder",
+    job: "Google Maps pull",
+    text: `Added ${result.created} new lead${result.created === 1 ? "" : "s"} from Google Maps${listId ? " to a call list" : ""}`,
+    result: `${result.created} added`,
+    link: listId ? `/lists/${listId}` : "/contacts",
+  });
   revalidatePath("/", "layout");
   return { ...result, listId };
 }

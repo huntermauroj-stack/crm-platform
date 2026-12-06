@@ -12,5 +12,7 @@ export async function register() {
     startSiteMonitorTimer();
     const { startSequenceTimer } = await import("./lib/sequences");
     startSequenceTimer();
+    const { startAgentFeedTimer } = await import("./lib/agent-feed");
+    startAgentFeedTimer();
   }
 }

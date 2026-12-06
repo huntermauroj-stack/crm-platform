@@ -17,6 +17,7 @@ import {
   type Deal,
 } from "@/db/schema";
 import { isAllPaused, isDepartmentPaused } from "./automations-config";
+import { logActivity } from "./agent-feed";
 import { addDays, fullName } from "./format";
 import { STAGE_LABELS, STATUS_LABELS } from "./labels";
 import { logChange } from "./change-log";
@@ -126,6 +127,14 @@ async function runRule(rule: AutomationRule, trigger: TriggerKey, ctx: Ctx, dept
     ok,
     detail: done.join(" · ") || "Nothing to do",
     createdAt: now,
+  });
+  await logActivity({
+    department: rule.department,
+    job: rule.name,
+    text: describe(trigger, ctx),
+    result: done.join(" · ") || "Nothing to do",
+    status: ok ? "done" : "problem",
+    link: "/automations",
   });
   await db
     .update(automationRules)

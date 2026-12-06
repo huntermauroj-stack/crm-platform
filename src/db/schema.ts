@@ -526,3 +526,53 @@ export type Sequence = typeof sequences.$inferSelect;
 export type SequenceEnrollment = typeof sequenceEnrollments.$inferSelect;
 export type SavedView = typeof savedViews.$inferSelect;
 export type TimeEntry = typeof timeEntries.$inferSelect;
+/** Rapport OS departments. The agents (n8n workflows and Claude tasks) each belong to one. */
+export const DEPARTMENTS = ["Lead Finder", "Sales Support", "Delivery", "Marketing", "Finance", "Maintenance"] as const;
+export type Department = (typeof DEPARTMENTS)[number];
+
+/** Everything an agent did: shown on the Dashboard feed and the Team activity log. */
+export const agentActivity = sqliteTable(
+  "agent_activity",
+  {
+    id: id(),
+    department: text("department").notNull(),
+    job: text("job"),
+    text: text("text").notNull(),
+    result: text("result"),
+    status: text("status").$type<"done" | "info" | "waiting" | "problem" | "paused">().notNull().default("done"),
+    link: text("link"),
+    source: text("source").$type<"rapport" | "n8n" | "claude">().notNull().default("rapport"),
+    externalId: text("external_id"),
+    occurredAt: integer("occurred_at", { mode: "timestamp" }).notNull().default(sql`(unixepoch())`),
+    createdAt: createdAt(),
+  },
+  (t) => [index("agent_activity_when_idx").on(t.occurredAt), uniqueIndex("agent_activity_ext_idx").on(t.externalId)],
+);
+
+export const APPROVAL_GATES = ["spending", "first_contact", "contract", "goes_live", "goes_public", "other"] as const;
+export type ApprovalGate = (typeof APPROVAL_GATES)[number];
+
+/** Things an agent wants to do that need Hunter's OK first. Nothing goes out until approved. */
+export const approvals = sqliteTable(
+  "approvals",
+  {
+    id: id(),
+    department: text("department").notNull(),
+    gate: text("gate").$type<ApprovalGate>().notNull().default("other"),
+    title: text("title").notNull(),
+    detail: text("detail"),
+    ctaLabel: text("cta_label"),
+    link: text("link"),
+    status: text("status").$type<"waiting" | "approved" | "declined">().notNull().default("waiting"),
+    source: text("source").$type<"rapport" | "n8n" | "claude">().notNull().default("rapport"),
+    externalId: text("external_id"),
+    /** Set once the decision has been sent back to n8n. */
+    reportedAt: integer("reported_at", { mode: "timestamp" }),
+    decidedAt: integer("decided_at", { mode: "timestamp" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("approvals_status_idx").on(t.status), uniqueIndex("approvals_ext_idx").on(t.externalId)],
+);
+
+export type AgentActivity = typeof agentActivity.$inferSelect;
+export type Approval = typeof approvals.$inferSelect;

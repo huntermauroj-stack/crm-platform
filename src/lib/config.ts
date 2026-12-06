@@ -41,12 +41,17 @@ type AppConfig = {
   opportunityIdeas?: OpportunityIdeas;
   /** Last background Opportunities error, shown on the page. */
   opportunityError?: string;
+  /** Rapport OS: stop every agent and automation at once (shared with Automations). */
+  automationsPaused?: boolean;
+  /** Rapport OS: departments that are paused (shared with Automations). */
+  automationPausedDepartments?: string[];
+  /** n8n webhook that serves agent activity and approvals, and receives decisions and pause state. */
+  agentFeedUrl?: string;
+  /** Shared secret sent as the X-Rapport-Token header. */
+  agentFeedToken?: string;
+  agentFeedLastSync?: { at: number; activity: number; approvals: number; error?: string };
   /** Result of the last key check on save. */
   anthropicKeyStatus?: { at: number; ok: boolean; error?: string };
-  /** Stop all automation rules. */
-  automationsPaused?: boolean;
-  /** Departments whose automation rules are paused. */
-  automationPausedDepartments?: string[];
 };
 
 const file = () => path.join(DATA_DIR, "config.json");
