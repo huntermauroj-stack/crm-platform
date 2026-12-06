@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
-import { addFoundLeads, findLeads, type FindResult, type FoundLead } from "@/lib/lead-finder-actions";
+import { addFoundLeads, findLeads, saveSkipList, type FindResult, type FoundLead } from "@/lib/lead-finder-actions";
+import { MAX_QUERIES } from "@/lib/lead-finder-limits";
+import { MARKET_REGIONS, TRADE_GROUPS } from "@/lib/markets-data";
 import type { SiteStatus } from "@/lib/site-check";
 import { Badge, Button, Card, Field, Input, Select } from "./ui";
 import { Icon } from "./icons";
@@ -19,14 +21,33 @@ const KINDS: { id: SiteStatus; label: string; color: string }[] = [
 const color = (s: SiteStatus) => KINDS.find((k) => k.id === (s === "no_https" ? "outdated" : s))?.color ?? "";
 const label = (s: SiteStatus) => KINDS.find((k) => k.id === (s === "no_https" ? "outdated" : s))?.label ?? s;
 
-const TRADES = ["plumber", "roofer", "HVAC contractor", "electrician", "painter", "pressure washing", "tree service", "landscaper", "handyman", "drywall contractor", "fence contractor", "concrete contractor", "garage door repair", "pest control", "remodeling contractor"];
+const TRADES = [...TRADE_GROUPS.A, ...TRADE_GROUPS.B, ...TRADE_GROUPS.C, "pest control", "remodeling contractor"];
 
-export function LeadFinder({ lists }: { lists: { id: number; name: string }[] }) {
-  const [trade, setTrade] = useState("plumber");
-  const [cities, setCities] = useState("Charlotte, NC\nConcord, NC\nGastonia, NC");
-  const [limit, setLimit] = useState(60);
-  const [minReviews, setMinReviews] = useState(3);
+/** Builds a CSV of the results for email finding or the lead-needs research. */
+function toCsv(rows: FoundLead[]) {
+  const head = ["Company", "Phone", "Category", "Address", "City", "State", "Rating", "Reviews", "Newest review", "Website", "Website status", "Issue", "Google Maps", "Place ID"];
+  const esc = (v: unknown) => {
+    const t = v == null ? "" : String(v);
+    return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const body = rows.map((l) =>
+    [l.name, l.phone, l.category, l.address, l.city, l.state, l.rating, l.reviews, l.lastReview?.slice(0, 10), l.site, label(l.siteStatus), l.issue, l.mapsUrl, l.placeId].map(esc).join(","),
+  );
+  return [head.join(","), ...body].join("\r\n");
+}
+
+export function LeadFinder({ lists, skipCount }: { lists: { id: number; name: string }[]; skipCount: number }) {
+  const [trade, setTrade] = useState("roofer, plumber");
+  const [cities, setCities] = useState(MARKET_REGIONS[0].towns.join("\n"));
+  const [region, setRegion] = useState(MARKET_REGIONS[0].id);
+  const [limit, setLimit] = useState(40);
+  const [minReviews, setMinReviews] = useState(10);
+  const [minRating, setMinRating] = useState(4);
+  const [recent, setRecent] = useState(true);
   const [ncOnly, setNcOnly] = useState(true);
+  const [skipText, setSkipText] = useState("");
+  const [skipMsg, setSkipMsg] = useState<string | null>(null);
+  const [savingSkip, startSkip] = useTransition();
   const [include, setInclude] = useState<Set<SiteStatus>>(new Set(["none", "broken", "social", "free", "outdated"]));
   const [result, setResult] = useState<FindResult | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -37,17 +58,54 @@ export function LeadFinder({ lists }: { lists: { id: number; name: string }[] })
   const [adding, startAdd] = useTransition();
 
   const cityList = cities.split(/\n|;/).map((c) => c.trim()).filter(Boolean);
-  const estimate = cityList.length * limit;
+  const tradeList = trade.split(/,|;|\n/).map((t) => t.trim()).filter(Boolean);
+  const queryCount = tradeList.length * cityList.length;
+  const estimate = queryCount * limit;
+  const tooMany = queryCount > MAX_QUERIES;
+
+  const pickRegion = (id: string) => {
+    setRegion(id);
+    const r = MARKET_REGIONS.find((m) => m.id === id);
+    if (r) setCities(r.towns.join("\n"));
+  };
+
+  const saveSkip = (mode: "add" | "replace") =>
+    startSkip(async () => {
+      const r = await saveSkipList(skipText, mode);
+      setSkipMsg(`${r.added} new number${r.added === 1 ? "" : "s"} added. Lead Finder now skips ${r.total} phone numbers.`);
+      setSkipText("");
+    });
+
+  const exportCsv = () => {
+    if (!result) return;
+    const rows = result.leads.filter((l) => selected.has(l.key));
+    const blob = new Blob([toCsv(rows.length ? rows : result.leads)], { type: "text/csv" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `lead-finder-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
 
   const search = () =>
     startSearch(async () => {
       setMsg(null);
       setResult(null);
       try {
-        const r = await findLeads({ trade, cities: cityList, limitPerCity: limit, minReviews, ncPhonesOnly: ncOnly, include: [...include] });
+        const r = await findLeads({
+          trades: tradeList,
+          cities: cityList,
+          limitPerCity: limit,
+          minReviews,
+          minRating,
+          localPhonesOnly: ncOnly,
+          recentReviewMonths: recent ? 12 : 0,
+          include: [...include],
+        });
         setResult(r);
         setSelected(new Set(r.leads.map((l) => l.key)));
-        setNewList(`${trade[0].toUpperCase()}${trade.slice(1)}s: ${cityList.map((c) => c.split(",")[0]).join(", ")}`.slice(0, 80));
+        const where = MARKET_REGIONS.find((m) => m.id === region && m.towns.join("\n") === cities)?.label ?? cityList.map((c) => c.split(",")[0]).join(", ");
+        setNewList(`${tradeList.join(", ")}: ${where}`.slice(0, 80));
       } catch (e) {
         setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
       }
@@ -84,24 +142,48 @@ export function LeadFinder({ lists }: { lists: { id: number; name: string }[] })
       <Card className="p-4">
         <div className="grid gap-4 lg:grid-cols-3">
           <div className="space-y-3">
-            <Field label="Trade">
-              <Input value={trade} onChange={(e) => setTrade(e.target.value)} list="trades" placeholder="plumber" />
+            <Field label="Trades (comma between each)">
+              <Input value={trade} onChange={(e) => setTrade(e.target.value)} list="trades" placeholder="roofer, plumber" />
               <datalist id="trades">
                 {TRADES.map((t) => (
                   <option key={t} value={t} />
                 ))}
               </datalist>
             </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Results per city">
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              {(["A", "B", "C"] as const).map((g) => (
+                <button key={g} type="button" onClick={() => setTrade(TRADE_GROUPS[g].join(", "))} className="rounded-md bg-ink-850 px-2 py-1 text-zinc-300 ring-1 ring-ink-700 hover:text-zinc-100">
+                  Group {g}: {TRADE_GROUPS[g].slice(0, 2).join(", ")}…
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <Field label="Results per search">
                 <Input type="number" min={10} max={200} value={limit} onChange={(e) => setLimit(Number(e.target.value))} />
               </Field>
-              <Field label="Minimum reviews">
+              <Field label="Min. reviews">
                 <Input type="number" min={0} value={minReviews} onChange={(e) => setMinReviews(Number(e.target.value))} />
+              </Field>
+              <Field label="Min. stars">
+                <Input type="number" min={0} max={5} step={0.1} value={minRating} onChange={(e) => setMinRating(Number(e.target.value))} />
               </Field>
             </div>
           </div>
-          <Field label="Cities (one per line)">
+          <div className="space-y-2">
+          <Field label="Market">
+            <Select value={region} onChange={(e) => pickRegion(e.target.value)}>
+              {[1, 2, 3, 4].map((t) => (
+                <optgroup key={t} label={["", "Tier 1: Charlotte ring", "Tier 2: rest of the Carolinas", "Tier 3: Southeast (Eastern time)", "Tier 4: farther Eastern time"][t]}>
+                  {MARKET_REGIONS.filter((m) => m.tier === t).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label} ({m.towns.length} towns, {m.drive})
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Cities (one per line, edit freely)">
             <textarea
               value={cities}
               onChange={(e) => setCities(e.target.value)}
@@ -109,6 +191,7 @@ export function LeadFinder({ lists }: { lists: { id: number; name: string }[] })
               className="w-full rounded-lg bg-ink-850 px-3 py-2 text-sm text-zinc-100 ring-1 ring-inset ring-ink-700 focus:outline-none focus:ring-accent-500"
             />
           </Field>
+          </div>
           <div className="space-y-2 text-sm">
             <div className="text-xs font-medium text-zinc-400">Show businesses with</div>
             {KINDS.map((k) => (
@@ -130,16 +213,25 @@ export function LeadFinder({ lists }: { lists: { id: number; name: string }[] })
             ))}
             <label className="flex items-center gap-2 pt-1 text-zinc-300">
               <input type="checkbox" checked={ncOnly} onChange={(e) => setNcOnly(e.target.checked)} />
-              Skip out-of-state phone numbers
+              Skip toll-free and out-of-area phone numbers
+            </label>
+            <label className="flex items-start gap-2 text-zinc-300">
+              <input type="checkbox" className="mt-1" checked={recent} onChange={(e) => setRecent(e.target.checked)} />
+              <span>
+                Must have a Google review in the last 12 months
+                <span className="block text-xs text-zinc-500">Checks only the leads left after the free filters (1 Outscraper review each, 500 free a month).</span>
+              </span>
             </label>
           </div>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button variant="primary" onClick={search} disabled={searching || !trade.trim() || !cityList.length}>
+          <Button variant="primary" onClick={search} disabled={searching || !tradeList.length || !cityList.length || tooMany}>
             <Icon name="search" /> {searching ? "Searching Google Maps and checking websites…" : "Find leads"}
           </Button>
           <span className="text-xs text-zinc-500">
-            Pulls up to {estimate} businesses from Outscraper. Already-in-Rapport and junk listings are skipped automatically. Takes 1 to 3 minutes.
+            {tooMany
+              ? `${queryCount} searches is over the ${MAX_QUERIES} per run limit. Use fewer trades or cities.`
+              : `${queryCount} searches, up to ${estimate.toLocaleString()} businesses (about $${((estimate * 0.6 * 3) / 1000).toFixed(2)} after the 500 free). Already-in-Rapport, skip-list and junk listings are dropped automatically. Takes 2 to 10 minutes.`}
           </span>
         </div>
         {msg && (
@@ -156,7 +248,7 @@ export function LeadFinder({ lists }: { lists: { id: number; name: string }[] })
 
       {result && (
         <Card
-          title={`${result.leads.length} leads found (from ${result.raw} Google Maps listings)`}
+          title={`${result.leads.length} leads found (from ${result.raw} Google Maps listings, ${result.queries} searches)`}
           action={
             <div className="flex flex-wrap items-center gap-2">
               <Select value={listChoice} onChange={(e) => setListChoice(e.target.value)} className="!w-48 !py-1">
@@ -169,6 +261,9 @@ export function LeadFinder({ lists }: { lists: { id: number; name: string }[] })
                 ))}
               </Select>
               {listChoice === "new" && <Input value={newList} onChange={(e) => setNewList(e.target.value)} className="!w-56 !py-1" aria-label="New list name" />}
+              <Button size="sm" onClick={exportCsv} disabled={!result.leads.length}>
+                Export CSV
+              </Button>
               <Button variant="primary" size="sm" onClick={add} disabled={adding || !chosen.length}>
                 <Icon name="plus" /> {adding ? "Adding…" : `Add ${chosen.length} to Rapport`}
               </Button>
@@ -199,6 +294,7 @@ export function LeadFinder({ lists }: { lists: { id: number; name: string }[] })
                     <th className="px-2 py-2.5">Business</th>
                     <th className="px-2 py-2.5">Phone</th>
                     <th className="px-2 py-2.5">Google</th>
+                    <th className="px-2 py-2.5">Newest review</th>
                     <th className="px-2 py-2.5">Website</th>
                   </tr>
                 </thead>
@@ -218,6 +314,9 @@ export function LeadFinder({ lists }: { lists: { id: number; name: string }[] })
                       <td className="whitespace-nowrap px-2 py-2.5 text-zinc-300">
                         {l.rating != null ? `${l.rating}★` : "–"} <span className="text-xs text-zinc-500">({l.reviews})</span>
                       </td>
+                      <td className="whitespace-nowrap px-2 py-2.5 text-xs text-zinc-400">
+                        {l.lastReview ? new Date(l.lastReview).toLocaleDateString("en-US", { month: "short", year: "numeric" }) : "–"}
+                      </td>
                       <td className="px-2 py-2.5">
                         <Badge className={color(l.siteStatus)}>{label(l.siteStatus)}</Badge>
                         <div className="mt-0.5 max-w-sm text-xs text-zinc-500">
@@ -235,6 +334,40 @@ export function LeadFinder({ lists }: { lists: { id: number; name: string }[] })
           )}
         </Card>
       )}
+
+      <Card title={`Skip list (${skipCount} phone numbers)`}>
+        <div className="space-y-2 p-4 text-sm text-zinc-300">
+          <p className="text-xs text-zinc-500">
+            Leads you already have outside Rapport (old sheets, email lists). Paste any CSV or text, or pick a file: every phone number in it is skipped in future searches.
+            Contacts already in Rapport are skipped automatically.
+          </p>
+          <textarea
+            value={skipText}
+            onChange={(e) => setSkipText(e.target.value)}
+            rows={3}
+            placeholder="Paste a CSV or a list of phone numbers"
+            className="w-full rounded-lg bg-ink-850 px-3 py-2 text-xs text-zinc-100 ring-1 ring-inset ring-ink-700 focus:outline-none focus:ring-accent-500"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="file"
+              accept=".csv,.txt,text/csv,text/plain"
+              className="text-xs text-zinc-400"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (f) setSkipText(await f.text());
+              }}
+            />
+            <Button size="sm" variant="primary" onClick={() => saveSkip("add")} disabled={savingSkip || !skipText.trim()}>
+              Add to skip list
+            </Button>
+            <Button size="sm" onClick={() => saveSkip("replace")} disabled={savingSkip || !skipText.trim()}>
+              Replace skip list
+            </Button>
+            {skipMsg && <span className="text-xs text-emerald-300">{skipMsg}</span>}
+          </div>
+        </div>
+      </Card>
     </div>
   );
 }

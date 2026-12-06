@@ -31,6 +31,8 @@ type AppConfig = {
   outscraperApiKey?: string;
   /** Businesses pulled from Outscraper, for the 30-day free-tier counter. */
   outscraperUsage?: { at: number; count: number }[];
+  /** Phone numbers (last 10 digits) Lead Finder always skips: leads you already have outside Rapport. */
+  leadSkipPhones?: string[];
   /** Daily dial target shown on the dashboard. */
   callGoal?: number;
   /** The services you currently sell, one per line. Used to judge which problems you can solve today. */

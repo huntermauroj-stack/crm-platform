@@ -1,6 +1,7 @@
 import { db } from "@/db";
 import { lists } from "@/db/schema";
 import { outscraperKey, usageLast30Days } from "@/lib/outscraper";
+import { readConfig } from "@/lib/config";
 import { saveOutscraperKey } from "@/lib/lead-finder-actions";
 import { Button, Card, Input, PageHeader } from "@/components/ui";
 import { LeadFinder } from "@/components/lead-finder";
@@ -44,7 +45,7 @@ export default async function LeadsPage() {
         </Card>
       ) : (
         <>
-          <LeadFinder lists={allLists} />
+          <LeadFinder lists={allLists} skipCount={readConfig().leadSkipPhones?.length ?? 0} />
           <details className="text-xs text-zinc-500">
             <summary className="cursor-pointer">Change Outscraper API key</summary>
             <form action={saveOutscraperKey} className="mt-2 flex flex-wrap gap-2">
