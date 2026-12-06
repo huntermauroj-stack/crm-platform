@@ -15,6 +15,16 @@ A CRM and cold-calling workspace built for one person. It runs on your own compu
 | **Tasks** | Today and overdue, upcoming, and done. Snooze by a day or a week. |
 | **Call recordings** | Upload a recording from your phone. It's **transcribed locally** with Whisper (free and private). Then **Claude** writes a summary, pulls out pain points, objections, budget, timeline, decision makers, current tools, and rapport notes, suggests the next deal stage and follow-up, and drafts a follow-up email. You pick which updates to apply to the CRM. |
 | **Opportunities** | Every problem a prospect mentions is saved, grouped by theme across everyone you've called, and marked as solvable now, partly, or not yet. List what you sell today, and when you add a new service, **Re-check against my offers** finds the old problems you can now solve. **Make call list** turns a theme into a ready-to-dial list with a script. Problems come from recording analysis, from **Scan call notes** (Claude reads your typed notes), or from the Problems card on a contact's page. |
+| **Automations** | "When this happens, do that" rules: a deal moves stage, a call is logged, a status changes, a task is checked off, a contact goes quiet, or a deal sits too long. Rules create tasks, set status, tag, add to call lists, move deals, start a delivery project, add notes, or send to an n8n webhook. Each rule belongs to a department; pause one department or Stop all. Seven starter rules. |
+| **Change log** | Who changed what (you, an automation, Gmail sync, the website form, an agent). Status, tag and stage changes can be undone. |
+| **Sequences** | Follow-up emails from your Gmail that stop the moment someone replies, books or gets a call logged. Weekdays 8 AM to 6 PM, inside your daily email limit. |
+| **Reports** | Dials, conversations, meetings and wins by town, trade, hour of day and day of week; email reply rate. |
+| **Delivery** | A board for each client site (Kickoff, Content, Build, Review, Live) with the same checklist every time. Going live needs your OK. |
+| **Client sites** | Uptime, speed, SSL and domain expiry for every client site, checked every 30 minutes while Rapport is open. |
+| **Billing** | Each client's plan (Care, Care Plus, AI Visibility, Own It), MRR, what's due and late (with the $25 late fee), payments, and the keep-the-site buyout balance. |
+| **Time** | Edit time per client against the plan's included hours, with anything over priced at $75/hr. |
+| **Website form leads** | FormSubmit emails in Gmail become leads with a call-back task. |
+| **Saved views** | Save any Contacts filter (town, trade, score, status, list) as a one-click view. |
 | **Import / export** | CSV import with automatic column matching, duplicate detection (email or LinkedIn URL), and the option to drop everyone straight into a call list. Export all contacts as a CSV from Settings. |
 
 ## Install on Windows (no setup needed)

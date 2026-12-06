@@ -258,3 +258,271 @@ export const emailCampaigns = sqliteTable("email_campaigns", {
   body: text("body").notNull(),
   createdAt: createdAt(),
 });
+
+/**
+ * "When this happens, do that" rules. Triggers and actions are defined in src/lib/automation-defs.ts;
+ * the engine that runs them is src/lib/automations.ts.
+ */
+export const automationRules = sqliteTable("automation_rules", {
+  id: id(),
+  name: text("name").notNull(),
+  /** Which department owns the rule (Lead Finder, Sales Support, Delivery, Marketing, Finance, Maintenance). */
+  department: text("department").notNull().default("Sales Support"),
+  trigger: text("trigger").notNull(),
+  /** Narrows the trigger: a deal stage, call outcome, contact status, or text a task title contains. Empty = any. */
+  triggerValue: text("trigger_value"),
+  /** For time-based triggers: how many days. */
+  days: integer("days"),
+  /** Only run for contacts with this status. */
+  onlyStatus: text("only_status"),
+  /** Only run for contacts with this tag. */
+  onlyTag: text("only_tag"),
+  /** JSON array of AutomationAction. */
+  actions: text("actions").notNull().default("[]"),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  runCount: integer("run_count").notNull().default(0),
+  lastRunAt: integer("last_run_at", { mode: "timestamp" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** One time a rule ran, for the history list and so time-based rules fire once per contact or deal. */
+export const automationRuns = sqliteTable(
+  "automation_runs",
+  {
+    id: id(),
+    ruleId: integer("rule_id")
+      .notNull()
+      .references(() => automationRules.id, { onDelete: "cascade" }),
+    trigger: text("trigger").notNull(),
+    contactId: integer("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+    dealId: integer("deal_id").references(() => deals.id, { onDelete: "set null" }),
+    ok: integer("ok", { mode: "boolean" }).notNull().default(true),
+    /** What the rule did, in plain words. */
+    detail: text("detail"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("automation_runs_rule_contact_idx").on(t.ruleId, t.contactId),
+    index("automation_runs_rule_deal_idx").on(t.ruleId, t.dealId),
+    index("automation_runs_created_idx").on(t.createdAt),
+  ],
+);
+
+export type AutomationRule = typeof automationRules.$inferSelect;
+export type AutomationRun = typeof automationRuns.$inferSelect;
+
+/** Who changed what: you, an automation rule, Gmail sync, or an agent. Status and stage changes can be undone. */
+export const changeLog = sqliteTable(
+  "change_log",
+  {
+    id: id(),
+    /** "you", "automation", "sync", "agent", "form" */
+    actor: text("actor").notNull().default("you"),
+    /** Rule or agent name when the actor isn't you. */
+    actorName: text("actor_name"),
+    entity: text("entity").$type<"contact" | "deal" | "task" | "company" | "invoice" | "project">().notNull(),
+    entityId: integer("entity_id"),
+    /** Readable name of the record at the time, e.g. "Joe Smith" or "Smith Plumbing". */
+    label: text("label"),
+    /** created, deleted, status, stage, tags, ... */
+    field: text("field").notNull(),
+    before: text("before"),
+    after: text("after"),
+    undoneAt: integer("undone_at", { mode: "timestamp" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("change_log_created_idx").on(t.createdAt), index("change_log_entity_idx").on(t.entity, t.entityId)],
+);
+export type ChangeLogEntry = typeof changeLog.$inferSelect;
+
+// ---------- Billing ----------
+
+export const PLANS = ["care", "care_plus", "ai_visibility", "own_it", "custom"] as const;
+export type Plan = (typeof PLANS)[number];
+export const SUB_STATUSES = ["active", "paused", "cancelled", "paid_off"] as const;
+export type SubStatus = (typeof SUB_STATUSES)[number];
+
+/** A client's plan: what they pay, how often, and when the next payment is due. */
+export const subscriptions = sqliteTable(
+  "subscriptions",
+  {
+    id: id(),
+    contactId: integer("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+    companyId: integer("company_id").references(() => companies.id, { onDelete: "set null" }),
+    dealId: integer("deal_id").references(() => deals.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    plan: text("plan").$type<Plan>().notNull().default("care"),
+    amount: real("amount").notNull(),
+    interval: text("interval").$type<"monthly" | "one_time">().notNull().default("monthly"),
+    status: text("status").$type<SubStatus>().notNull().default("active"),
+    startedAt: integer("started_at", { mode: "timestamp" }),
+    nextDueAt: integer("next_due_at", { mode: "timestamp" }),
+    /** Stripe payment link for this client, if any. */
+    paymentLink: text("payment_link"),
+    notes: text("notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("subscriptions_due_idx").on(t.nextDueAt)],
+);
+
+export const payments = sqliteTable(
+  "payments",
+  {
+    id: id(),
+    subscriptionId: integer("subscription_id").references(() => subscriptions.id, { onDelete: "cascade" }),
+    amount: real("amount").notNull(),
+    /** "payment" or "late_fee" or "extra" ($75/hr work) */
+    kind: text("kind").$type<"payment" | "late_fee" | "extra">().notNull().default("payment"),
+    paidAt: integer("paid_at", { mode: "timestamp" }).notNull().default(sql`(unixepoch())`),
+    method: text("method"),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("payments_sub_idx").on(t.subscriptionId)],
+);
+
+// ---------- Client site monitor ----------
+
+export const sites = sqliteTable("sites", {
+  id: id(),
+  contactId: integer("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+  companyId: integer("company_id").references(() => companies.id, { onDelete: "set null" }),
+  url: text("url").notNull(),
+  label: text("label"),
+  lastCheckedAt: integer("last_checked_at", { mode: "timestamp" }),
+  up: integer("up", { mode: "boolean" }),
+  statusCode: integer("status_code"),
+  responseMs: integer("response_ms"),
+  lastError: text("last_error"),
+  downSince: integer("down_since", { mode: "timestamp" }),
+  sslExpiresAt: integer("ssl_expires_at", { mode: "timestamp" }),
+  domainExpiresAt: integer("domain_expires_at", { mode: "timestamp" }),
+  /** Domain expiry comes from RDAP and changes rarely, so it's checked once a day. */
+  domainCheckedAt: integer("domain_checked_at", { mode: "timestamp" }),
+  createdAt: createdAt(),
+});
+
+export const siteChecks = sqliteTable(
+  "site_checks",
+  {
+    id: id(),
+    siteId: integer("site_id")
+      .notNull()
+      .references(() => sites.id, { onDelete: "cascade" }),
+    ok: integer("ok", { mode: "boolean" }).notNull(),
+    statusCode: integer("status_code"),
+    responseMs: integer("response_ms"),
+    checkedAt: integer("checked_at", { mode: "timestamp" }).notNull().default(sql`(unixepoch())`),
+  },
+  (t) => [index("site_checks_site_idx").on(t.siteId, t.checkedAt)],
+);
+
+// ---------- Delivery ----------
+
+export const PROJECT_STAGES = ["kickoff", "content", "build", "review", "live"] as const;
+export type ProjectStage = (typeof PROJECT_STAGES)[number];
+
+/** Building one client's site, from signed contract to live. */
+export const projects = sqliteTable("projects", {
+  id: id(),
+  name: text("name").notNull(),
+  contactId: integer("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+  companyId: integer("company_id").references(() => companies.id, { onDelete: "set null" }),
+  dealId: integer("deal_id").references(() => deals.id, { onDelete: "set null" }),
+  stage: text("stage").$type<ProjectStage>().notNull().default("kickoff"),
+  dueAt: integer("due_at", { mode: "timestamp" }),
+  previewUrl: text("preview_url"),
+  liveUrl: text("live_url"),
+  /** Your OK before the site goes live. */
+  approvedAt: integer("approved_at", { mode: "timestamp" }),
+  notes: text("notes"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const projectSteps = sqliteTable(
+  "project_steps",
+  {
+    id: id(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    stage: text("stage").$type<ProjectStage>().notNull(),
+    title: text("title").notNull(),
+    doneAt: integer("done_at", { mode: "timestamp" }),
+    position: integer("position").notNull().default(0),
+  },
+  (t) => [index("project_steps_project_idx").on(t.projectId)],
+);
+
+// ---------- Follow-up sequences ----------
+
+/** A series of follow-up emails. steps = JSON [{ days, subject, body }], days counted from the previous step. */
+export const sequences = sqliteTable("sequences", {
+  id: id(),
+  name: text("name").notNull(),
+  steps: text("steps").notNull().default("[]"),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const sequenceEnrollments = sqliteTable(
+  "sequence_enrollments",
+  {
+    id: id(),
+    sequenceId: integer("sequence_id")
+      .notNull()
+      .references(() => sequences.id, { onDelete: "cascade" }),
+    contactId: integer("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    /** Index of the next step to send. */
+    step: integer("step").notNull().default(0),
+    nextAt: integer("next_at", { mode: "timestamp" }),
+    status: text("status").$type<"active" | "replied" | "finished" | "stopped" | "error">().notNull().default("active"),
+    lastError: text("last_error"),
+    startedAt: integer("started_at", { mode: "timestamp" }).notNull().default(sql`(unixepoch())`),
+    endedAt: integer("ended_at", { mode: "timestamp" }),
+  },
+  (t) => [uniqueIndex("sequence_enrollments_uniq").on(t.sequenceId, t.contactId), index("sequence_enrollments_next_idx").on(t.status, t.nextAt)],
+);
+
+// ---------- Saved views ----------
+
+export const savedViews = sqliteTable("saved_views", {
+  id: id(),
+  page: text("page").notNull().default("contacts"),
+  name: text("name").notNull(),
+  /** The page's query string, e.g. "status=prospect&q=gastonia". */
+  query: text("query").notNull(),
+  createdAt: createdAt(),
+});
+
+// ---------- Time tracking ----------
+
+export const timeEntries = sqliteTable(
+  "time_entries",
+  {
+    id: id(),
+    contactId: integer("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+    companyId: integer("company_id").references(() => companies.id, { onDelete: "set null" }),
+    projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
+    minutes: integer("minutes").notNull(),
+    note: text("note"),
+    workedAt: integer("worked_at", { mode: "timestamp" }).notNull().default(sql`(unixepoch())`),
+    createdAt: createdAt(),
+  },
+  (t) => [index("time_entries_worked_idx").on(t.workedAt)],
+);
+
+export type Subscription = typeof subscriptions.$inferSelect;
+export type Payment = typeof payments.$inferSelect;
+export type Site = typeof sites.$inferSelect;
+export type Project = typeof projects.$inferSelect;
+export type ProjectStep = typeof projectSteps.$inferSelect;
+export type Sequence = typeof sequences.$inferSelect;
+export type SequenceEnrollment = typeof sequenceEnrollments.$inferSelect;
+export type SavedView = typeof savedViews.$inferSelect;
+export type TimeEntry = typeof timeEntries.$inferSelect;
