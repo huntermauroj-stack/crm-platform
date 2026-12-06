@@ -127,7 +127,7 @@ export default async function SitesPage() {
               })}
             </ul>
           ) : (
-            <Empty title="No sites yet">Add a client's site on the right, or press Add client sites.</Empty>
+            <Empty title="No sites yet">Add a client&apos;s site on the right, or press Add client sites.</Empty>
           )}
         </Card>
         <Card title="Watch a site" className="h-fit">
