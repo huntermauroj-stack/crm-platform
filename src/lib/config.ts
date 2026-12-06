@@ -52,6 +52,8 @@ type AppConfig = {
   agentFeedLastSync?: { at: number; activity: number; approvals: number; error?: string };
   /** Result of the last key check on save. */
   anthropicKeyStatus?: { at: number; ok: boolean; error?: string };
+  /** Your details on contracts, remembered from the last one you saved. */
+  contractProvider?: { providerName?: string; providerAddress?: string; providerSigner?: string };
 };
 
 const file = () => path.join(DATA_DIR, "config.json");

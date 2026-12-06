@@ -2,13 +2,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { activities, companies, contacts, deals, listMembers, lists, problems, recordings } from "@/db/schema";
+import { activities, companies, contacts, contracts, deals, listMembers, lists, problems, recordings } from "@/db/schema";
 import { createProblem } from "@/lib/problem-actions";
 import { existingThemes } from "@/lib/problems";
 import { byContact, SERVICE_BY_KEY } from "@/lib/service-signals";
 import { loadSignals } from "@/lib/service-signals-data";
 import { deleteContact, updateContact, removeFromList } from "@/lib/actions";
 import { contactTasks } from "@/lib/task-queries";
+import { createContract } from "@/lib/contract-actions";
+import { CONTRACT_STATUS_COLORS, CONTRACT_STATUS_LABELS } from "@/lib/contract-defs";
 import { fullName, initials, money, relative, telHref, date } from "@/lib/format";
 import { PROBLEM_STATUS_LABELS, SOLVABLE_COLORS, SOLVABLE_LABELS, STAGE_LABELS, STATUS_COLORS, STATUS_LABELS } from "@/lib/labels";
 import { Avatar, Badge, Button, Card, Empty, Input, Select } from "@/components/ui";
@@ -37,7 +39,7 @@ export default async function ContactPage({ params }: PageProps<"/contacts/[id]"
   const contact = await db.query.contacts.findFirst({ where: eq(contacts.id, id) });
   if (!contact) notFound();
 
-  const [company, acts, contactDeals, taskRows, memberships, allLists, recs, probs, themes, signals] = await Promise.all([
+  const [company, acts, contactDeals, taskRows, memberships, allLists, recs, probs, themes, signals, contactContracts] = await Promise.all([
     contact.companyId ? db.query.companies.findFirst({ where: eq(companies.id, contact.companyId) }) : null,
     db.select().from(activities).where(eq(activities.contactId, id)).orderBy(desc(activities.occurredAt)),
     db.select().from(deals).where(eq(deals.contactId, id)).orderBy(desc(deals.createdAt)),
@@ -52,6 +54,7 @@ export default async function ContactPage({ params }: PageProps<"/contacts/[id]"
     db.select().from(problems).where(eq(problems.contactId, id)).orderBy(desc(problems.createdAt)),
     existingThemes(),
     loadSignals(id),
+    db.select().from(contracts).where(eq(contracts.contactId, id)).orderBy(desc(contracts.updatedAt)),
   ]);
   const couldSell = byContact(signals).get(id) ?? [];
 
@@ -260,6 +263,24 @@ export default async function ContactPage({ params }: PageProps<"/contacts/[id]"
                 <DealForm contactId={id} companyId={contact.companyId} defaultName={company?.name ?? fullName(contact)} />
               </div>
             </details>
+          </Card>
+
+          <Card title="Contracts">
+            {contactContracts.length > 0 && (
+              <ul className="divide-y divide-ink-700/60 border-b border-ink-700">
+                {contactContracts.map((k) => (
+                  <li key={k.id}>
+                    <Link href={`/contracts/${k.id}`} className="flex items-center justify-between gap-2 px-4 py-2.5 hover:bg-ink-850/60">
+                      <span className="truncate text-sm text-zinc-100">{k.title}</span>
+                      <Badge className={CONTRACT_STATUS_COLORS[k.status]}>{CONTRACT_STATUS_LABELS[k.status]}</Badge>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form action={createContract.bind(null, id)} className="p-4">
+              <button className="text-sm text-accent-300 hover:text-accent-400">+ Build contract</button>
+            </form>
           </Card>
 
           <Card title="Call recordings">

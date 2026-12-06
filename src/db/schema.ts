@@ -321,7 +321,7 @@ export const changeLog = sqliteTable(
     actor: text("actor").notNull().default("you"),
     /** Rule or agent name when the actor isn't you. */
     actorName: text("actor_name"),
-    entity: text("entity").$type<"contact" | "deal" | "task" | "company" | "invoice" | "project">().notNull(),
+    entity: text("entity").$type<"contact" | "deal" | "task" | "company" | "invoice" | "project" | "contract">().notNull(),
     entityId: integer("entity_id"),
     /** Readable name of the record at the time, e.g. "Joe Smith" or "Smith Plumbing". */
     label: text("label"),
@@ -576,3 +576,34 @@ export const approvals = sqliteTable(
 
 export type AgentActivity = typeof agentActivity.$inferSelect;
 export type Approval = typeof approvals.$inferSelect;
+
+export const CONTRACT_STATUSES = ["draft", "sent", "signed", "void"] as const;
+export type ContractStatus = (typeof CONTRACT_STATUSES)[number];
+
+/** A client's service agreement: filled-in fields, the (editable) contract text, and where it is in signing. */
+export const contracts = sqliteTable(
+  "contracts",
+  {
+    id: id(),
+    contactId: integer("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+    companyId: integer("company_id").references(() => companies.id, { onDelete: "set null" }),
+    dealId: integer("deal_id").references(() => deals.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    plan: text("plan").$type<Plan>().notNull().default("care"),
+    status: text("status").$type<ContractStatus>().notNull().default("draft"),
+    /** JSON object of {{field}} values. */
+    fields: text("fields").notNull().default("{}"),
+    /** The agreement text with {{field}} placeholders. Starts as the standard agreement; editable per client. */
+    body: text("body").notNull(),
+    sentTo: text("sent_to"),
+    sentAt: integer("sent_at", { mode: "timestamp" }),
+    gmailThreadId: text("gmail_thread_id"),
+    signedName: text("signed_name"),
+    signedAt: integer("signed_at", { mode: "timestamp" }),
+    notes: text("notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("contracts_contact_idx").on(t.contactId), index("contracts_status_idx").on(t.status)],
+);
+export type Contract = typeof contracts.$inferSelect;
