@@ -1,5 +1,5 @@
 // Desktop shell: starts the Next.js server on a private localhost port and shows it in a window.
-const { app, BrowserWindow, shell, dialog, Menu } = require("electron");
+const { app, BrowserWindow, shell, dialog, Menu, Tray, nativeImage } = require("electron");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -24,6 +24,10 @@ let server = null;
 let win = null;
 let baseUrl = null;
 let quitting = false;
+let tray = null;
+// Fixed port so "tailscale serve" (Phone access) always points at Rapport. Must match PHONE_PORT in src/lib/phone-access.ts.
+const PHONE_PORT = 47821;
+const startHidden = process.argv.includes("--hidden");
 
 function log(line) {
   try {
@@ -62,8 +66,61 @@ function waitForServer(url, timeoutMs) {
   });
 }
 
+function portIsFree(port) {
+  return new Promise((resolve) => {
+    const s = net.createServer();
+    s.unref();
+    s.once("error", () => resolve(false));
+    s.listen(port, "127.0.0.1", () => s.close(() => resolve(true)));
+  });
+}
+
+// ---- Phone access: keep running in the tray and start with Windows (Settings → Phone access) ----
+function phoneAccess() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dataDir, "config.json"), "utf8")).phoneAccess || {};
+  } catch {
+    return {};
+  }
+}
+
+const keepRunning = () => Boolean(phoneAccess().keepRunning);
+
+function applyPhoneSettings() {
+  const on = keepRunning();
+  if (app.isPackaged && process.platform === "win32") {
+    try {
+      app.setLoginItemSettings({ openAtLogin: on, args: ["--hidden"] });
+    } catch (e) {
+      log("Login item failed: " + e.message);
+    }
+  }
+  if (on && !tray) {
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, "icon.png")).resize({ width: 16, height: 16 }));
+    tray.setToolTip("Rapport is running (your phone can reach it)");
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: "Open Rapport", click: showWindow },
+        { type: "separator" },
+        { label: "Quit Rapport", click: () => app.quit() },
+      ]),
+    );
+    tray.on("click", showWindow);
+  } else if (!on && tray) {
+    tray.destroy();
+    tray = null;
+  }
+}
+
+function showWindow() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
 async function startServer() {
-  const port = await freePort();
+  const port = (await portIsFree(PHONE_PORT)) ? PHONE_PORT : await freePort();
   const nextBin = path.join(appDir, "node_modules", "next", "dist", "bin", "next");
   log(`Starting server on port ${port} (app dir ${appDir}, data dir ${dataDir})`);
   server = spawn(process.execPath, [nextBin, "start", "-H", "127.0.0.1", "-p", String(port)], {
@@ -75,6 +132,7 @@ async function startServer() {
       NODE_ENV: "production",
       NEXT_TELEMETRY_DISABLED: "1",
       CRM_DATA_DIR: dataDir,
+      RAPPORT_PORT: String(port),
       CRM_MIGRATIONS_DIR: path.join(appDir, "drizzle"),
     },
   });
@@ -184,7 +242,16 @@ function createWindow() {
     show: false,
     webPreferences: { contextIsolation: true, sandbox: true },
   });
-  win.once("ready-to-show", () => win.show());
+  win.once("ready-to-show", () => {
+    if (!(startHidden && keepRunning())) win.show();
+  });
+  // With "Keep Rapport running for my phone" on, closing the window hides it to the tray.
+  win.on("close", (e) => {
+    if (!quitting && keepRunning()) {
+      e.preventDefault();
+      win.hide();
+    }
+  });
 
   // Links to websites, tel: and mailto: open outside the app (tel: opens Phone Link or your default calling app).
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -201,12 +268,7 @@ function createWindow() {
   return win.loadURL(LOADING_HTML);
 }
 
-app.on("second-instance", () => {
-  if (win) {
-    if (win.isMinimized()) win.restore();
-    win.focus();
-  }
-});
+app.on("second-instance", showWindow);
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(
@@ -230,6 +292,8 @@ app.whenReady().then(async () => {
     ]),
   );
   await createWindow();
+  applyPhoneSettings();
+  fs.watchFile(path.join(dataDir, "config.json"), { interval: 2000 }, applyPhoneSettings);
   try {
     await startServer();
     await win.loadURL(baseUrl + "/");

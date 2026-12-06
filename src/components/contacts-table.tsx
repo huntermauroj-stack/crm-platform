@@ -117,7 +117,37 @@ export function ContactsTable({ rows, lists }: { rows: Row[]; lists: { id: numbe
         </div>
       )}
       {msg && <div className="border-b border-ink-700 px-4 py-2 text-xs text-emerald-300">{msg}</div>}
-      <div className="overflow-x-auto">
+      <ul className="divide-y divide-ink-700/60 md:hidden">
+        {rows.map((r) => {
+          const phone = r.mobile ?? r.phone;
+          const overdue = isPast(r.nextFollowUpAt);
+          return (
+            <li key={r.id} className="flex items-center gap-3 px-3 py-3">
+              <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} className="size-4 shrink-0 accent-accent-500" aria-label={`Select ${fullName(r)}`} />
+              <Link href={`/contacts/${r.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+                <Avatar text={initials(r)} className="size-9 shrink-0 text-[11px]" />
+                <span className="min-w-0">
+                  <span className="block truncate font-medium text-zinc-100">{fullName(r)}</span>
+                  <span className="block truncate text-xs text-zinc-500">{r.companyName ?? r.title ?? r.email ?? ""}</span>
+                  <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <Badge className={STATUS_COLORS[r.status]}>{STATUS_LABELS[r.status]}</Badge>
+                    {r.leadScore != null && <ScorePill score={r.leadScore} />}
+                    {r.nextFollowUpAt && (
+                      <span className={overdue ? "font-medium text-rose-400" : "text-zinc-500"}>Follow up {relative(r.nextFollowUpAt)}</span>
+                    )}
+                  </span>
+                </span>
+              </Link>
+              {phone && (
+                <a href={telHref(phone)} aria-label={`Call ${fullName(r)}`} className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/30">
+                  <Icon name="phone" className="size-4" />
+                </a>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="hidden overflow-x-auto md:block">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-ink-700 text-left text-xs font-medium text-zinc-500">

@@ -7,7 +7,7 @@ import { Icon, type IconName } from "./icons";
 import { cx } from "./ui";
 import { BridgeLogo } from "./os/logo";
 
-const NAV: { href: string; label: string; icon: IconName; group?: string }[] = [
+export const NAV: { href: string; label: string; icon: IconName; group?: string }[] = [
   { href: "/", label: "Dashboard", icon: "dashboard" },
   { href: "/leads", label: "Lead Finder", icon: "search", group: "Sell" },
   { href: "/lists", label: "Call lists", icon: "phone" },
@@ -61,7 +61,7 @@ export function Sidebar({
   }, []);
 
   return (
-    <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r border-ink-700 bg-ink-900/75 px-3 py-5 backdrop-blur-md">
+    <aside className="sticky top-0 hidden h-screen md:flex w-60 shrink-0 flex-col border-r border-ink-700 bg-ink-900/75 px-3 py-5 backdrop-blur-md">
       <Link href="/" className="mb-6 px-2" aria-label="Rapport OS dashboard">
         <BridgeLogo />
       </Link>
