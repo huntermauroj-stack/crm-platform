@@ -3,6 +3,7 @@ import { and, desc, eq, gte, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { agentActivity, approvals, DEPARTMENTS, type Department } from "@/db/schema";
 import { readConfig, writeConfig } from "./config";
+import { recordReply } from "./team-messages";
 import { isAllPaused, isDepartmentPaused, pausedDepartments, setAllPausedConfig, setDepartmentPausedConfig } from "./automations-config";
 
 export type ActivityInput = {
@@ -133,7 +134,7 @@ export function setAllPaused(paused: boolean) {
 // ---------- n8n link ----------
 
 type FeedPayload = {
-  activity?: { id?: string; department?: string; job?: string; text?: string; result?: string; status?: string; link?: string; at?: string | number }[];
+  activity?: { id?: string; department?: string; job?: string; text?: string; result?: string; status?: string; link?: string; at?: string | number; replyTo?: string }[];
   approvals?: { id?: string; department?: string; gate?: string; title?: string; detail?: string; cta?: string; link?: string }[];
 };
 
@@ -171,6 +172,8 @@ export function syncAgentFeed(): Promise<void> {
       const data: FeedPayload = Array.isArray(body) ? body[0] ?? {} : body;
       for (const a of data.activity ?? []) {
         if (!a.text || !a.department) continue;
+        // An answer to one of Hunter's Team page messages: show it under that message too.
+        if (a.replyTo && /^r_[a-f0-9]{6,20}$/.test(a.replyTo)) await recordReply(a.replyTo, a.text, a.link);
         await logActivity({
           department: a.department,
           text: a.text,

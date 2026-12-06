@@ -50,6 +50,11 @@ type AppConfig = {
   /** Shared secret sent as the X-Rapport-Token header. */
   agentFeedToken?: string;
   agentFeedLastSync?: { at: number; activity: number; approvals: number; error?: string };
+  /** Claude link: the scheduled task's API fire URL (https://api.anthropic.com/v1/claude_code/routines/trig_.../fire). */
+  claudeFireUrl?: string;
+  /** Claude link: the task's bearer token (sk-ant-oat01-...). Stays on this PC. */
+  claudeFireToken?: string;
+  claudeLastCheck?: { at: number; ok: boolean; error?: string };
   /** Result of the last key check on save. */
   anthropicKeyStatus?: { at: number; ok: boolean; error?: string };
 };
