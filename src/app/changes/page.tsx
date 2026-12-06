@@ -31,6 +31,7 @@ function href(c: ChangeLogEntry) {
   if (c.entity === "contact") return `/contacts/${c.entityId}`;
   if (c.entity === "deal") return "/pipeline";
   if (c.entity === "task") return "/tasks";
+  if (c.entity === "contract") return `/contracts/${c.entityId}`;
   return null;
 }
 

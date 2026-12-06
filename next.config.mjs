@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  serverExternalPackages: ["@huggingface/transformers", "onnxruntime-node", "@libsql/client", "libsql"],
+  serverExternalPackages: ["pdfkit", "@huggingface/transformers", "onnxruntime-node", "@libsql/client", "libsql"],
   devIndicators: false,
   turbopack: {
     rules: {

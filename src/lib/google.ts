@@ -174,6 +174,59 @@ export async function sendGmail({ to, subject, body }: { to: string; subject: st
   });
 }
 
+/** Sends a plain-text email with one file attached (e.g. a contract PDF). */
+export async function sendGmailWithAttachment(input: {
+  to: string;
+  subject: string;
+  body: string;
+  file: { name: string; type: string; data: Buffer };
+}) {
+  const from = googleAccount()?.email;
+  const boundary = `rapport_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+  const b64 = (buf: Buffer) => buf.toString("base64").replace(/.{76}/g, "$&\r\n");
+  const safeName = input.file.name.replace(/["\r\n]/g, "");
+  const mime = [
+    from ? `From: ${from}` : null,
+    `To: ${input.to}`,
+    `Subject: ${encodeHeader(input.subject)}`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    "",
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    b64(Buffer.from(input.body.replace(/\r?\n/g, "\r\n"), "utf8")),
+    `--${boundary}`,
+    `Content-Type: ${input.file.type}; name="${safeName}"`,
+    `Content-Disposition: attachment; filename="${safeName}"`,
+    "Content-Transfer-Encoding: base64",
+    "",
+    b64(input.file.data),
+    `--${boundary}--`,
+    "",
+  ]
+    .filter((l) => l !== null)
+    .join("\r\n");
+  return gfetch<{ id: string; threadId: string }>("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+    method: "POST",
+    body: JSON.stringify({ raw: Buffer.from(mime, "utf8").toString("base64url") }),
+  });
+}
+
+/** Messages in a Gmail thread, newest last, with sender and a short snippet. */
+export async function gmailThreadSnippets(threadId: string) {
+  const t = await gfetch<{ messages?: { id: string; snippet?: string; internalDate?: string; payload?: { headers?: { name: string; value: string }[] } }[] }>(
+    `https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(threadId)}?format=metadata&metadataHeaders=From`,
+  );
+  return (t.messages ?? []).map((m) => ({
+    id: m.id,
+    from: m.payload?.headers?.find((h) => h.name.toLowerCase() === "from")?.value ?? "",
+    snippet: m.snippet ?? "",
+    at: m.internalDate ? new Date(Number(m.internalDate)) : null,
+  }));
+}
+
 // ---------- Calendar ----------
 
 export async function createCalendarEvent(input: {
