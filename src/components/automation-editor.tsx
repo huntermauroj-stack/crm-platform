@@ -67,6 +67,8 @@ function blankAction(kind: ActionKind): AutomationAction {
       return { kind, text: "" };
     case "webhook":
       return { kind, url: "" };
+    case "project":
+      return { kind };
   }
 }
 

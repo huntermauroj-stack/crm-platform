@@ -10,6 +10,7 @@ import {
   deals,
   listMembers,
   lists,
+  projects,
   tasks,
   type AutomationRule,
   type Contact,
@@ -19,6 +20,8 @@ import { isAllPaused, isDepartmentPaused } from "./automations-config";
 import { addDays, fullName } from "./format";
 import { STAGE_LABELS, STATUS_LABELS } from "./labels";
 import { logChange } from "./change-log";
+import { createProjectWithSteps } from "./delivery";
+import { findPreviewLink } from "./google-links";
 import { parseActions, type AutomationAction, type TriggerKey } from "./automation-defs";
 
 export type AutomationEvent = {
@@ -211,6 +214,23 @@ async function runAction(
         body: merge(a.text, ctx),
       });
       return { did: "Note added" };
+    }
+    case "project": {
+      if (!c && !ctx.deal) return {};
+      if (ctx.deal) {
+        const existing = await db.query.projects.findFirst({ where: eq(projects.dealId, ctx.deal.id) });
+        if (existing) return {};
+      }
+      const name = ctx.company ?? (c ? fullName(c) : (ctx.deal?.name ?? "New site"));
+      const id = await createProjectWithSteps({
+        name,
+        contactId: c?.id ?? null,
+        companyId: c?.companyId ?? ctx.deal?.companyId ?? null,
+        dealId: ctx.deal?.id ?? null,
+        previewUrl: findPreviewLink(c?.notes) || null,
+      });
+      await logChange({ actor: "automation", actorName: rule.name, entity: "project", entityId: id, label: name, field: "created" });
+      return { did: `Delivery project started: ${name}` };
     }
     case "webhook": {
       const body = {

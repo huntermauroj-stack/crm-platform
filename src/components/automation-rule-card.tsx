@@ -42,6 +42,8 @@ function stepText(a: AutomationAction) {
       return `Deal → ${STAGE_LABELS[a.stage]}`;
     case "note":
       return `Note: ${a.text}`;
+    case "project":
+      return "Start a delivery project";
     case "webhook":
       return a.url.includes("your-n8n-url") ? "Send to n8n (paste your webhook URL)" : `Send to ${a.url.replace(/^https?:\/\//, "").split("/")[0]}`;
   }

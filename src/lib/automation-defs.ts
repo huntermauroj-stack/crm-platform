@@ -26,7 +26,8 @@ export type AutomationAction =
   | { kind: "list"; listId: number }
   | { kind: "deal_stage"; stage: DealStage }
   | { kind: "note"; text: string }
-  | { kind: "webhook"; url: string; needsApproval?: boolean };
+  | { kind: "webhook"; url: string; needsApproval?: boolean }
+  | { kind: "project" };
 export type ActionKind = AutomationAction["kind"];
 
 export const ACTION_LABELS: Record<ActionKind, string> = {
@@ -37,6 +38,7 @@ export const ACTION_LABELS: Record<ActionKind, string> = {
   deal_stage: "Move the deal to a stage",
   note: "Add a note to the timeline",
   webhook: "Send to n8n (webhook)",
+  project: "Start a delivery project",
 };
 
 export const MERGE_HELP = "Merge fields: {name} {first} {company} {deal} {stage}";
@@ -81,6 +83,9 @@ export function parseActions(raw: unknown): AutomationAction[] {
       case "note":
         if (s("text")) out.push({ kind: "note", text: s("text") });
         break;
+      case "project":
+        out.push({ kind: "project" });
+        break;
       case "webhook":
         if (/^https?:\/\//i.test(s("url"))) out.push({ kind: "webhook", url: s("url"), needsApproval: a.needsApproval === true });
         break;
@@ -120,16 +125,15 @@ export const RULE_TEMPLATES: RuleTemplate[] = [
   {
     key: "won-onboarding",
     name: "Deal won: start onboarding",
-    why: "Every new client gets the same setup steps, so nothing is forgotten.",
+    why: "Starts the delivery checklist and the first setup tasks, so nothing is forgotten.",
     department: "Delivery",
     trigger: "deal_stage",
     triggerValue: "won",
     actions: [
+      { kind: "project" },
       { kind: "task", title: "Send service agreement to {company}", taskType: "email", dueDays: 0 },
       { kind: "task", title: "Send Stripe payment link to {company}", taskType: "email", dueDays: 0 },
       { kind: "task", title: "Collect logo, photos and service list from {name}", taskType: "todo", dueDays: 2 },
-      { kind: "task", title: "Build {company} site from the preview", taskType: "todo", dueDays: 5 },
-      { kind: "task", title: "Go-live review with {name} (your OK before launch)", taskType: "meeting", dueDays: 10 },
       { kind: "tag", tag: "onboarding" },
     ],
   },
