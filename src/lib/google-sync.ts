@@ -1,6 +1,7 @@
 import "server-only";
 import { fireAutomations } from "./automations";
 import { logChange } from "./change-log";
+import { logActivity } from "./agent-feed";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { activities, contacts, tasks, type ContactStatus } from "@/db/schema";
@@ -259,9 +260,23 @@ export function syncGoogle(): Promise<{ emails: number; meetings: number }> {
       const emails = await syncGmail(Math.min(sinceDays, 365));
       const meetings = await syncCalendar();
       // Optional: a failure here (for example no Pre-launch/ labels yet) must not fail the sync.
-      await syncBlastLabels(Math.min(Math.max(sinceDays, 14), 60)).catch(() => 0);
       const { syncFormSubmissions } = await import("./form-intake");
       await syncFormSubmissions(Math.min(Math.max(sinceDays, 14), 60)).catch((e) => console.error("Form intake failed", e));
+      const labeled = await syncBlastLabels(Math.min(Math.max(sinceDays, 14), 60)).catch(() => 0);
+      if (emails || meetings || labeled)
+        await logActivity({
+          department: "Sales Support",
+          job: "Inbox sync",
+          text: [
+            emails && `${emails} email${emails === 1 ? "" : "s"} logged`,
+            meetings && `${meetings} meeting${meetings === 1 ? "" : "s"} added`,
+            labeled && `${labeled} contact status${labeled === 1 ? "" : "es"} updated from Pre-launch labels`,
+          ]
+            .filter(Boolean)
+            .join(", "),
+          result: "Synced",
+          link: "/emails",
+        });
       writeConfig({ googleLastSync: { at: Date.now(), emails, meetings } });
       return { emails, meetings };
     } catch (e) {

@@ -6,12 +6,12 @@ export function cx(...c: (string | false | null | undefined)[]) {
 }
 
 export const btn = {
-  base: "inline-flex items-center justify-center gap-1.5 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap",
-  primary: "bg-accent-500 hover:bg-accent-600 text-white px-3.5 py-2 shadow-sm shadow-accent-500/20",
-  secondary: "bg-ink-800 hover:bg-ink-700 text-zinc-100 px-3.5 py-2 ring-1 ring-inset ring-ink-600",
-  ghost: "hover:bg-ink-800 text-zinc-300 hover:text-zinc-100 px-2.5 py-1.5",
-  danger: "bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 px-3.5 py-2 ring-1 ring-inset ring-rose-500/30",
-  success: "bg-emerald-500 hover:bg-emerald-600 text-white px-3.5 py-2",
+  base: "os-pill inline-flex items-center justify-center gap-1.5 text-sm font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap",
+  primary: "rounded-full bg-accent-500 hover:bg-accent-400 text-[#030d11] font-semibold px-4 py-2 shadow-[0_6px_20px_-8px_rgba(255,121,27,0.8)]",
+  secondary: "rounded-full bg-ink-900/60 hover:bg-ink-800 text-zinc-100 px-4 py-2 ring-1 ring-inset ring-ink-600",
+  ghost: "rounded-lg hover:bg-ink-800 text-zinc-300 hover:text-zinc-100 px-2.5 py-1.5",
+  danger: "rounded-full bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 px-4 py-2 ring-1 ring-inset ring-rose-500/30",
+  success: "rounded-full bg-lime-400 hover:bg-lime-300 text-[#030d11] font-semibold px-4 py-2",
   sm: "!px-2.5 !py-1 text-xs",
 };
 
@@ -34,10 +34,15 @@ export function LinkButton({
 }
 
 export const inputCls =
-  "w-full rounded-lg bg-ink-900 px-3 py-2 text-sm text-zinc-100 ring-1 ring-inset ring-ink-600 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-accent-500";
+  "w-full rounded-lg bg-ink-900/80 px-3 py-2 text-sm text-zinc-100 ring-1 ring-inset ring-ink-600 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-accent-500";
+
+/** Drops the default full width when the caller sets its own width (w-40, w-44 ...). */
+function sized(className?: string) {
+  return className && /(^|\s)w-/.test(className) ? inputCls.replace("w-full ", "") : inputCls;
+}
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
-  return <input className={cx(inputCls, className)} {...props} />;
+  return <input className={cx(sized(className), className)} {...props} />;
 }
 
 export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
@@ -45,7 +50,7 @@ export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
 }
 
 export function Select({ className, ...props }: ComponentProps<"select">) {
-  return <select className={cx(inputCls, "pr-8", className)} {...props} />;
+  return <select className={cx(sized(className), "pr-8", className)} {...props} />;
 }
 
 export function Field({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
@@ -59,10 +64,10 @@ export function Field({ label, children, className }: { label: string; children:
 
 export function Card({ className, children, title, action }: { className?: string; children: ReactNode; title?: ReactNode; action?: ReactNode }) {
   return (
-    <section className={cx("rounded-xl bg-ink-900 ring-1 ring-ink-700", className)}>
+    <section className={cx("rounded-lg bg-ink-900/70 ring-1 ring-ink-700 backdrop-blur-md", className)}>
       {(title || action) && (
         <header className="flex items-center justify-between gap-2 border-b border-ink-700 px-4 py-3">
-          <h2 className="text-sm font-semibold text-zinc-200">{title}</h2>
+          <h2 className="os-label font-medium text-zinc-100">{typeof title === "string" ? `/ ${title}` : title}</h2>
           {action}
         </header>
       )}
@@ -88,7 +93,7 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-white">{title}</h1>
+        <h1 className="text-3xl font-black tracking-tight text-white">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-zinc-400">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -107,9 +112,9 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 
 export function Stat({ label, value, hint, href }: { label: string; value: ReactNode; hint?: ReactNode; href?: string }) {
   const inner = (
-    <div className="rounded-xl bg-ink-900 p-4 ring-1 ring-ink-700 transition-colors hover:ring-ink-600">
-      <div className="text-xs font-medium text-zinc-400">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums text-white">{value}</div>
+    <div className="rounded-lg bg-ink-900/70 p-4 ring-1 ring-ink-700 backdrop-blur-md transition-colors hover:ring-hot-500/40">
+      <div className="os-label text-zinc-400">/ {label}</div>
+      <div className="mt-1 text-[28px] font-bold leading-tight tabular-nums text-white">{value}</div>
       {hint && <div className="mt-0.5 text-xs text-zinc-500">{hint}</div>}
     </div>
   );
@@ -120,7 +125,7 @@ export function Avatar({ text, className }: { text: string; className?: string }
   return (
     <span
       className={cx(
-        "inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent-500/40 to-fuchsia-500/30 text-xs font-semibold text-white ring-1 ring-white/10",
+        "inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-violet-brand/50 to-hot-500/40 text-xs font-semibold text-white ring-1 ring-white/10",
         className,
       )}
     >

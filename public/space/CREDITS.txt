@@ -1,0 +1,2 @@
+Earth and star textures: NASA Blue Marble / Black Marble (public domain), via the three-globe package
+example images (MIT, Copyright (c) 2019 Vasco Asturiano).
