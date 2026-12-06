@@ -8,7 +8,10 @@ import { CONTRACT_STATUS_COLORS, CONTRACT_STATUS_LABELS, fieldLabel, missingFiel
 import { DEFAULT_CONTRACT_TEXT } from "@/lib/contract-template-text";
 import { PLAN_INFO } from "@/lib/billing-defs";
 import { googleReady } from "@/lib/google-sync";
-import { googleAccount } from "@/lib/google";
+import { DRIVE_SCOPE, googleAccount, hasGoogleScope } from "@/lib/google";
+import { checkGoogleSignature, signedCopyPath } from "@/lib/contract-esign";
+import { CheckSignatureButton, GoogleESignButton } from "@/components/contracts/google-esign-button";
+import fs from "node:fs";
 import { Badge, Button, Card, Field, Input, PageHeader } from "@/components/ui";
 import { ContractEditor } from "@/components/contracts/contract-editor";
 import { SendContractForm } from "@/components/contracts/send-contract-form";
@@ -35,8 +38,17 @@ async function clientReplies(threadId: string | null) {
 
 export default async function ContractPage({ params }: PageProps<"/contracts/[id]">) {
   const id = Number((await params).id);
-  const c = await db.query.contracts.findFirst({ where: eq(contracts.id, id) });
+  let c = await db.query.contracts.findFirst({ where: eq(contracts.id, id) });
   if (!c) notFound();
+  let driveError: string | undefined;
+  if (c.status === "sent" && c.signMethod === "google_esign") {
+    const r = await checkGoogleSignature(id);
+    driveError = r.error;
+    if (r.signed) c = (await db.query.contracts.findFirst({ where: eq(contracts.id, id) })) ?? c;
+  }
+  const hasSignedCopy = c.status === "signed" && fs.existsSync(signedCopyPath(c.id));
+  const driveOk = hasGoogleScope(DRIVE_SCOPE);
+  const viaGoogle = c.signMethod === "google_esign";
   const contact = c.contactId ? await db.query.contacts.findFirst({ where: eq(contacts.id, c.contactId) }) : null;
   const f = parseFields(c.fields);
   const missing = missingFields(c.body, f);
@@ -114,27 +126,69 @@ export default async function ContractPage({ params }: PageProps<"/contracts/[id
 
         <div className="space-y-4">
           {(c.status === "draft" || c.status === "sent") && (
-            <Card title={c.status === "sent" ? "Send again" : "Send from Rapport"}>
-              {gmail ? (
-                <SendContractForm
-                  id={c.id}
-                  to={c.sentTo ?? f.clientEmail ?? contact?.email ?? ""}
-                  subject={`Your website service agreement – ${f.clientBusiness || "Mauro Web & AI"}`}
-                  message={message}
-                  blocked={missing.length ? `Fill in first: ${missing.map(fieldLabel).join(", ")}. Save, then send.` : null}
-                  resend={c.status === "sent"}
-                />
-              ) : (
-                <p className="p-4 text-sm text-zinc-400">
-                  Connect Google in <Link href="/settings" className="text-accent-300 hover:underline">Settings</Link> to email contracts from hunter@maurowebai.com. Until then, download the PDF and attach it yourself.
-                </p>
-              )}
+            <Card title={c.status === "sent" ? "Send again" : "Send for signature"}>
+              <div className="space-y-3 p-4">
+                <div className="os-label text-zinc-300">Google eSignature (recommended)</div>
+                {gmail && driveOk ? (
+                  <GoogleESignButton
+                    id={c.id}
+                    again={c.status === "sent" && viaGoogle}
+                    blocked={missing.length ? `Fill in first: ${missing.map(fieldLabel).join(", ")}. Save, then send.` : null}
+                  />
+                ) : (
+                  <p className="text-xs text-amber-300">
+                    {gmail ? "One-time step: " : ""}
+                    <Link href="/settings" className="underline">
+                      {gmail ? "Reconnect Google in Settings" : "Connect Google in Settings"}
+                    </Link>{" "}
+                    so Rapport can put contracts in your Drive.
+                  </p>
+                )}
+                <ol className="list-decimal space-y-1 pl-4 text-xs text-zinc-400">
+                  <li>Rapport saves the PDF to <span className="text-zinc-200">My Drive › Rapport Contracts</span> and opens it in your browser (signed in as hunter@maurowebai.com).</li>
+                  <li>In Drive, click the <span className="text-zinc-200">eSignature</span> button at the top right (or Menu › eSignature), then Request signature.</li>
+                  <li>
+                    Add <span className="text-zinc-200">{f.clientEmail || "the client's email"}</span> as signer. Drop a Signature and a Date field on the client&apos;s lines (and yours if you like), then Send.
+                  </li>
+                  <li>When they sign, Google saves the signed PDF in that folder. Rapport picks it up, marks this signed, makes them a client and adds their plan to Billing.</li>
+                </ol>
+                {gmail && (
+                  <details className="border-t border-ink-700 pt-3">
+                    <summary className="cursor-pointer text-xs text-zinc-400 hover:text-zinc-200">Or email the PDF and ask them to reply &quot;I agree&quot;</summary>
+                    <div className="-mx-4">
+                      <SendContractForm
+                        id={c.id}
+                        to={c.sentTo ?? f.clientEmail ?? contact?.email ?? ""}
+                        subject={`Your website service agreement – ${f.clientBusiness || "Mauro Web & AI"}`}
+                        message={message}
+                        blocked={missing.length ? `Fill in first: ${missing.map(fieldLabel).join(", ")}. Save, then send.` : null}
+                        resend={c.status === "sent" && !viaGoogle}
+                      />
+                    </div>
+                  </details>
+                )}
+              </div>
             </Card>
           )}
 
           {(c.status === "sent" || c.status === "draft") && (
             <Card title="Signature">
               <div className="space-y-3 p-4">
+                {c.status === "sent" && viaGoogle && (
+                  <div className="space-y-2 rounded-md bg-amber-500/10 p-3 text-xs text-amber-100 ring-1 ring-amber-500/30">
+                    <div className="font-semibold">Out for Google eSignature since {dateTime(c.sentAt)}</div>
+                    <div className="text-amber-200/70">Rapport checks your Drive folder every time you open Contracts. Google also emails you when it&apos;s signed.</div>
+                    {driveError && <div className="text-rose-300">Couldn&apos;t check Drive: {driveError.split(". ")[0].slice(0, 160)}</div>}
+                    <div className="flex flex-wrap items-center gap-3">
+                      {c.driveFileId && (
+                        <a href={`https://drive.google.com/file/d/${c.driveFileId}/view`} target="_blank" rel="noreferrer" className="text-accent-300 hover:underline">
+                          Open in Drive ↗
+                        </a>
+                      )}
+                      <CheckSignatureButton id={c.id} />
+                    </div>
+                  </div>
+                )}
                 {agreed ? (
                   <div className="rounded-md bg-emerald-500/10 p-3 text-xs text-emerald-200 ring-1 ring-emerald-500/30">
                     <div className="font-semibold">They replied: “{agreed.snippet.slice(0, 160)}”</div>
@@ -144,7 +198,7 @@ export default async function ContractPage({ params }: PageProps<"/contracts/[id
                   <div className="rounded-md bg-ink-850 p-3 text-xs text-zinc-300 ring-1 ring-ink-700">
                     Latest reply: “{replies[0].snippet.slice(0, 160)}”
                   </div>
-                ) : c.status === "sent" ? (
+                ) : c.status === "sent" && viaGoogle ? null : c.status === "sent" ? (
                   <p className="text-xs text-zinc-500">No reply yet. When they reply &quot;I agree&quot; it shows up here.</p>
                 ) : (
                   <p className="text-xs text-zinc-500">Got it signed another way (Google eSignature with the PDF, or on paper)? Record it here.</p>
@@ -174,8 +228,14 @@ export default async function ContractPage({ params }: PageProps<"/contracts/[id
             <Card title="Signed">
               <div className="space-y-2 p-4 text-sm text-zinc-300">
                 <p>
-                  Signed by <span className="text-white">{c.signedName}</span> on {date(c.signedAt)}. The PDF now shows their electronic signature.
+                  Signed by <span className="text-white">{c.signedName}</span> on {date(c.signedAt)}
+                  {viaGoogle ? " with Google eSignature." : ". The PDF now shows their electronic signature."}
                 </p>
+                {hasSignedCopy && (
+                  <a href={`/api/contracts/${c.id}/pdf?signed=1`} download className="inline-block text-sm text-accent-300 hover:underline">
+                    Download the signed copy ↓
+                  </a>
+                )}
                 <p className="text-xs text-zinc-500">Next: send the Stripe payment link from Billing, then kick off the build in Delivery.</p>
                 <div className="flex gap-2 pt-1">
                   <Link href="/billing" className="text-xs text-accent-300 hover:underline">
@@ -191,7 +251,7 @@ export default async function ContractPage({ params }: PageProps<"/contracts/[id
 
           <Card title="More">
             <div className="flex flex-wrap gap-2 p-4">
-              {c.status === "signed" || c.status === "void" ? (
+              {c.status !== "draft" ? (
                 <form action={setContractStatus.bind(null, c.id, "draft")}>
                   <Button size="sm" title="Back to a draft you can edit">
                     Reopen as draft

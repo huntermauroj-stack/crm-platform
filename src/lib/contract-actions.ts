@@ -4,13 +4,14 @@ import { desc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { activities, companies, contacts, contracts, deals, PLANS, subscriptions, type Plan } from "@/db/schema";
+import { activities, companies, contacts, contracts, deals, PLANS, type Plan } from "@/db/schema";
 import { logActivity } from "./agent-feed";
 import { PLAN_INFO } from "./billing-defs";
 import { logChange } from "./change-log";
 import { readConfig, writeConfig } from "./config";
 import { CONTRACT_FIELDS, fieldLabel, missingFields, parseFields, PLAN_CONTRACT_TEXT, type ContractFields } from "./contract-defs";
 import { DEFAULT_CONTRACT_TEXT } from "./contract-template-text";
+import { finalizeSigned } from "./contract-sign";
 import { fullName } from "./format";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -116,7 +117,7 @@ export async function sendContract(id: number, input: { to: string; subject: str
     body: input.message,
     file: { name: contractFileName(c), type: "application/pdf", data: pdf },
   });
-  await db.update(contracts).set({ status: "sent", sentAt: now, sentTo: to, gmailThreadId: sent.threadId, updatedAt: now }).where(eq(contracts.id, id));
+  await db.update(contracts).set({ status: "sent", signMethod: "gmail", sentAt: now, sentTo: to, gmailThreadId: sent.threadId, updatedAt: now }).where(eq(contracts.id, id));
   if (c.contactId) {
     const contact = await db.query.contacts.findFirst({ where: eq(contacts.id, c.contactId) });
     await db
@@ -143,55 +144,56 @@ export async function sendContract(id: number, input: { to: string; subject: str
 export async function markContractSigned(id: number, fd: FormData) {
   const c = await db.query.contracts.findFirst({ where: eq(contracts.id, id) });
   if (!c) return;
-  const f = parseFields(c.fields);
-  const signedName = String(fd.get("signedName") ?? "").trim() || f.clientName || "Client";
   const dateStr = String(fd.get("signedAt") ?? "");
-  const signedAt = dateStr ? new Date(`${dateStr}T12:00:00`) : new Date();
-  await db.update(contracts).set({ status: "signed", signedName, signedAt, updatedAt: new Date() }).where(eq(contracts.id, id));
-  await logChange({ entity: "contract", entityId: id, label: c.title, field: "status", before: c.status, after: "signed" });
-  await logActivity({ department: "Sales Support", job: "Contracts", text: `Contract signed by ${signedName}`, result: c.title, link: `/contracts/${id}` });
-
-  if (c.contactId) {
-    await db.insert(activities).values({ type: "note", contactId: c.contactId, companyId: c.companyId, subject: `Contract signed: ${c.title}`, body: `Signed by ${signedName} on ${signedAt.toLocaleDateString()}.` });
-    if (fd.get("makeClient")) {
-      const contact = await db.query.contacts.findFirst({ where: eq(contacts.id, c.contactId) });
-      if (contact && contact.status !== "client") {
-        await db.update(contacts).set({ status: "client", updatedAt: new Date() }).where(eq(contacts.id, contact.id));
-        await logChange({ entity: "contact", entityId: contact.id, label: fullName(contact), field: "status", before: contact.status, after: "client" });
-      }
-      if (c.dealId) await db.update(deals).set({ stage: "won", updatedAt: new Date() }).where(eq(deals.id, c.dealId));
-    }
-  }
-  if (fd.get("addBilling")) {
-    const existing = c.contactId ? await db.query.subscriptions.findFirst({ where: eq(subscriptions.contactId, c.contactId) }) : null;
-    if (!existing) {
-      const info = PLAN_INFO[c.plan];
-      const [s] = await db
-        .insert(subscriptions)
-        .values({
-          name: f.clientBusiness || c.title,
-          plan: c.plan,
-          amount: info.amount,
-          interval: info.interval,
-          status: "active",
-          contactId: c.contactId,
-          companyId: c.companyId,
-          dealId: c.dealId,
-          startedAt: signedAt,
-          nextDueAt: signedAt,
-          notes: `From contract signed ${signedAt.toLocaleDateString()}.${c.plan === "own_it" ? " $900 due at signing, $900 before handoff." : ""}`,
-        })
-        .returning({ id: subscriptions.id });
-      await logChange({ entity: "invoice", entityId: s.id, label: f.clientBusiness || c.title, field: "created", after: `${info.label} from contract` });
-    }
-  }
+  await finalizeSigned(c, {
+    signedName: String(fd.get("signedName") ?? "").trim(),
+    signedAt: dateStr ? new Date(`${dateStr}T12:00:00`) : new Date(),
+    makeClient: Boolean(fd.get("makeClient")),
+    addBilling: Boolean(fd.get("addBilling")),
+  });
   refresh();
+}
+
+/** Uploads the contract PDF to Drive ("Rapport Contracts") and returns the link to open it for Google eSignature. */
+export async function startGoogleESign(id: number): Promise<{ url: string }> {
+  const c = await db.query.contracts.findFirst({ where: eq(contracts.id, id) });
+  if (!c) throw new Error("Contract not found");
+  const missing = missingFields(c.body, parseFields(c.fields));
+  if (missing.length) throw new Error(`Fill in first: ${missing.map(fieldLabel).join(", ")}.`);
+  const { contractPdf, contractFileName } = await import("./contract-pdf");
+  const { driveFolder, driveUploadPdf, googleAccount } = await import("./google");
+  if (!googleAccount()) throw new Error("Connect Google in Settings first.");
+  const folderId = await driveFolder("Rapport Contracts");
+  const file = await driveUploadPdf(folderId, contractFileName(c), await contractPdf({ ...c, status: "draft", sentAt: null }));
+  const now = new Date();
+  const to = parseFields(c.fields).clientEmail?.trim() || null;
+  await db
+    .update(contracts)
+    .set({ status: "sent", signMethod: "google_esign", driveFolderId: folderId, driveFileId: file.id, signedFileId: null, sentAt: now, sentTo: to, updatedAt: now })
+    .where(eq(contracts.id, id));
+  if (c.contactId)
+    await db.insert(activities).values({ type: "note", contactId: c.contactId, companyId: c.companyId, subject: `Contract sent for Google eSignature: ${c.title}`, body: to ? `To: ${to}` : null });
+  await logChange({ entity: "contract", entityId: id, label: c.title, field: "status", before: c.status, after: "sent (Google eSignature)" });
+  await logActivity({ department: "Sales Support", job: "Contracts", text: `Contract opened for Google eSignature${to ? ` (${to})` : ""}`, result: c.title, link: `/contracts/${id}` });
+  refresh();
+  return { url: file.webViewLink ?? `https://drive.google.com/file/d/${file.id}/view` };
+}
+
+/** Looks for Google's signed copy now (also runs on its own whenever Contracts pages load). */
+export async function checkSignatureNow(id: number) {
+  const { checkGoogleSignature } = await import("./contract-esign");
+  const r = await checkGoogleSignature(id);
+  refresh();
+  return r;
 }
 
 export async function setContractStatus(id: number, status: "draft" | "void") {
   const c = await db.query.contracts.findFirst({ where: eq(contracts.id, id) });
   if (!c) return;
-  await db.update(contracts).set({ status, ...(status === "draft" ? { signedAt: null, signedName: null } : {}), updatedAt: new Date() }).where(eq(contracts.id, id));
+  await db
+    .update(contracts)
+    .set({ status, ...(status === "draft" ? { signedAt: null, signedName: null, signedFileId: null, sentAt: null, signMethod: null, driveFileId: null } : {}), updatedAt: new Date() })
+    .where(eq(contracts.id, id));
   await logChange({ entity: "contract", entityId: id, label: c.title, field: "status", before: c.status, after: status });
   refresh();
 }

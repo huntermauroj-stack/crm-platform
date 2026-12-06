@@ -2,6 +2,7 @@ import Link from "next/link";
 import { desc, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { companies, contacts, contracts } from "@/db/schema";
+import { checkAllGoogleSignatures } from "@/lib/contract-esign";
 import { ContactPicker } from "@/components/contracts/contact-picker";
 import { CONTRACT_STATUS_COLORS, CONTRACT_STATUS_LABELS, parseFields } from "@/lib/contract-defs";
 import { PLAN_INFO } from "@/lib/billing-defs";
@@ -12,6 +13,7 @@ export const metadata = { title: "Contracts" };
 export const dynamic = "force-dynamic";
 
 export default async function ContractsPage() {
+  await checkAllGoogleSignatures();
   const [rows, people] = await Promise.all([
     db
       .select({ c: contracts, firstName: contacts.firstName, lastName: contacts.lastName })
@@ -53,7 +55,7 @@ export default async function ContractsPage() {
                         </div>
                         <p className="mt-0.5 text-xs text-zinc-400">
                           {firstName ? fullName({ firstName, lastName }) : f.clientName || "No contact"}
-                          {c.status === "sent" && c.sentAt && ` · sent ${relative(c.sentAt)} to ${c.sentTo}`}
+                          {c.status === "sent" && c.sentAt && ` · sent ${relative(c.sentAt)}${c.signMethod === "google_esign" ? " with Google eSignature" : ""}${c.sentTo ? ` to ${c.sentTo}` : ""}`}
                           {c.status === "signed" && c.signedAt && ` · signed ${date(c.signedAt)}`}
                           {c.status === "draft" && ` · edited ${relative(c.updatedAt)}`}
                         </p>

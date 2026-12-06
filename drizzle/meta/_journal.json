@@ -64,6 +64,13 @@
       "when": 1796586825782,
       "tag": "0008_contracts",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796588651980,
+      "tag": "0009_contract_esign",
+      "breakpoints": true
     }
   ]
 }
