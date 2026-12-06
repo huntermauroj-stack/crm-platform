@@ -8,5 +8,9 @@ export async function register() {
     startGoogleSyncTimer();
     const { startAutomationTimer } = await import("./lib/automations");
     startAutomationTimer();
+    const { startSiteMonitorTimer } = await import("./lib/site-monitor");
+    startSiteMonitorTimer();
+    const { startSequenceTimer } = await import("./lib/sequences");
+    startSequenceTimer();
   }
 }
