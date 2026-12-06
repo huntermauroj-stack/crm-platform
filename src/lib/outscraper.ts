@@ -60,7 +60,7 @@ export async function searchMaps(queries: string[], limitPerQuery: number, onPro
   let body = await call(`${API}/maps/search-v3?${p}`, key);
   const started = Date.now();
   while (body.status && body.status.toLowerCase() === "pending") {
-    if (Date.now() - started > 20 * 60_000) throw new Error("Outscraper is taking longer than 20 minutes. Try fewer cities or trades, or a smaller limit.");
+    if (Date.now() - started > 30 * 60_000) throw new Error("Outscraper is taking longer than 30 minutes. Try fewer cities or trades, or a smaller limit.");
     onProgress?.("Waiting for Google Maps results…");
     await sleep(4000);
     body = await call(body.results_location || `${API}/requests/${body.id}`, key);

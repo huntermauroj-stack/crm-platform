@@ -231,7 +231,7 @@ export function LeadFinder({ lists, skipCount }: { lists: { id: number; name: st
           <span className="text-xs text-zinc-500">
             {tooMany
               ? `${queryCount} searches is over the ${MAX_QUERIES} per run limit. Use fewer trades or cities.`
-              : `${queryCount} searches, up to ${estimate.toLocaleString()} businesses (about $${((estimate * 0.6 * 3) / 1000).toFixed(2)} after the 500 free). Already-in-Rapport, skip-list and junk listings are dropped automatically. Takes 2 to 10 minutes.`}
+              : `${queryCount} searches, up to ${estimate.toLocaleString()} businesses (about $${((estimate * 0.6 * 3) / 1000).toFixed(2)} after the 500 free). Already-in-Rapport, skip-list and junk listings are dropped automatically. Takes 2 to 15 minutes.`}
           </span>
         </div>
         {msg && (
