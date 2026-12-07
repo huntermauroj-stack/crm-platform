@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { disconnectGoogleAction, startGoogleConnect, syncGoogleNow } from "@/lib/settings-actions";
 import { Button } from "./ui";
 
-export function GoogleConnectButtons({ connected }: { connected: boolean }) {
+export function GoogleConnectButtons({ connected, compact = false }: { connected: boolean; compact?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
@@ -36,7 +36,7 @@ export function GoogleConnectButtons({ connected }: { connected: boolean }) {
         <Button variant={connected ? "secondary" : "primary"} onClick={connect} disabled={pending}>
           {connected ? "Reconnect Google" : "Connect Google"}
         </Button>
-        {connected && (
+        {connected && !compact && (
           <Button onClick={sync} disabled={pending}>
             Sync now
           </Button>
@@ -44,7 +44,7 @@ export function GoogleConnectButtons({ connected }: { connected: boolean }) {
         <Button variant="ghost" onClick={() => router.refresh()} disabled={pending}>
           Refresh
         </Button>
-        {connected && (
+        {connected && !compact && (
           <Button variant="ghost" onClick={() => start(() => disconnectGoogleAction())} disabled={pending} className="ml-auto text-rose-300">
             Disconnect
           </Button>
