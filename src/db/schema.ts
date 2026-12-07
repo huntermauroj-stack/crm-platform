@@ -623,6 +623,12 @@ export const contracts = sqliteTable(
     gmailThreadId: text("gmail_thread_id"),
     signedName: text("signed_name"),
     signedAt: integer("signed_at", { mode: "timestamp" }),
+    /** "gmail" (reply "I agree") or "google_esign" (Google eSignature from Drive). */
+    signMethod: text("sign_method"),
+    /** Google Drive: the folder and the PDF Rapport uploaded, and the signed copy Google made. */
+    driveFolderId: text("drive_folder_id"),
+    driveFileId: text("drive_file_id"),
+    signedFileId: text("signed_file_id"),
     notes: text("notes"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

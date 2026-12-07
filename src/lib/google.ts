@@ -11,7 +11,16 @@ export const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/gmail.send",
   "https://www.googleapis.com/auth/calendar.events",
+  // Contracts: upload the PDF for Google eSignature and read back the signed copy Google saves next to it.
+  "https://www.googleapis.com/auth/drive",
 ];
+
+/** True when the saved Google sign-in already allows this scope (older sign-ins predate Drive). */
+export function hasGoogleScope(scope: string) {
+  const s = googleAccount()?.scope;
+  return Boolean(s && s.split(/\s+/).includes(scope));
+}
+export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -225,6 +234,67 @@ export async function gmailThreadSnippets(threadId: string) {
     snippet: m.snippet ?? "",
     at: m.internalDate ? new Date(Number(m.internalDate)) : null,
   }));
+}
+
+// ---------- Drive (contracts) ----------
+
+type DriveFile = { id: string; name: string; mimeType: string; createdTime: string; webViewLink?: string };
+
+function driveError(e: unknown): never {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (/has not been used|is disabled|accessNotConfigured/i.test(msg))
+    throw new Error("Turn on the Google Drive API for your Google Cloud project (console.cloud.google.com/apis/library/drive.googleapis.com), then try again.");
+  if (/insufficient|scope/i.test(msg)) throw new Error("Reconnect Google in Settings so Rapport can use Drive.");
+  throw e instanceof Error ? e : new Error(msg);
+}
+
+/** Finds (or makes) a top-level folder in My Drive by name. */
+export async function driveFolder(name: string): Promise<string> {
+  try {
+    const q = `name = '${name.replace(/'/g, "\\'")}' and mimeType = 'application/vnd.google-apps.folder' and 'root' in parents and trashed = false`;
+    const found = await gfetch<{ files: DriveFile[] }>(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name)`);
+    if (found.files[0]) return found.files[0].id;
+    const made = await gfetch<{ id: string }>("https://www.googleapis.com/drive/v3/files?fields=id", {
+      method: "POST",
+      body: JSON.stringify({ name, mimeType: "application/vnd.google-apps.folder" }),
+    });
+    return made.id;
+  } catch (e) {
+    driveError(e);
+  }
+}
+
+export async function driveUploadPdf(folderId: string, name: string, data: Buffer): Promise<DriveFile> {
+  const boundary = `rapport_${Date.now().toString(36)}`;
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [folderId], mimeType: "application/pdf" })}\r\n--${boundary}\r\nContent-Type: application/pdf\r\n\r\n`),
+    data,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  try {
+    return await gfetch<DriveFile>("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,createdTime,webViewLink", {
+      method: "POST",
+      headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
+      body,
+    });
+  } catch (e) {
+    driveError(e);
+  }
+}
+
+export async function driveFilesIn(folderId: string): Promise<DriveFile[]> {
+  const q = `'${folderId}' in parents and trashed = false and mimeType = 'application/pdf'`;
+  const r = await gfetch<{ files: DriveFile[] }>(
+    `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name,mimeType,createdTime,webViewLink)&orderBy=createdTime desc&pageSize=100`,
+  );
+  return r.files;
+}
+
+export async function driveDownload(fileId: string): Promise<Buffer> {
+  const token = await accessToken();
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error(`Google ${res.status}: could not download the signed copy`);
+  return Buffer.from(await res.arrayBuffer());
 }
 
 // ---------- Calendar ----------
