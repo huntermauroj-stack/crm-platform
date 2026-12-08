@@ -2,36 +2,31 @@ import Link from "next/link";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { activities, contacts, deals, DEAL_STAGES, lists, listMembers, recordings, tasks } from "@/db/schema";
-import { Badge } from "@/components/ui";
 import { TaskRow } from "@/components/task-row";
 import { Arrow, DeptDot, LiveDot, Panel, PillLink } from "@/components/os/bits";
 import { dueTasks } from "@/lib/task-queries";
-import { addDays, endOfToday, fullName, money, startOfToday } from "@/lib/format";
+import { endOfToday, money, startOfToday } from "@/lib/format";
 import { readConfig } from "@/lib/config";
 import { currentMrr } from "@/lib/billing";
 import { saveCallGoal } from "@/lib/settings-actions";
+import { TeamSections } from "@/components/os/team-sections";
 import { decideApproval, setStopAll } from "@/lib/agent-actions";
-import { pauseState, recentActivity, waitingApprovals } from "@/lib/agent-feed";
+import { pauseState, waitingApprovals } from "@/lib/agent-feed";
 import { deptColor, GATE_LABELS } from "@/lib/departments";
 import { DEPARTMENTS } from "@/db/schema";
-import { ACTIVITY_LABELS, OUTCOME_COLORS, OUTCOME_LABELS, STAGE_LABELS } from "@/lib/labels";
+import { STAGE_LABELS } from "@/lib/labels";
 
 function clock(d: Date) {
   return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
 
-function when(d: Date) {
-  const today = startOfToday();
-  if (d >= today) return clock(d);
-  if (d >= addDays(today, -1)) return "Yesterday";
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
 
-export default async function Dashboard() {
+export default async function Dashboard({ searchParams }: PageProps<"/">) {
+  const sp = await searchParams;
   const today = startOfToday();
   const tonight = endOfToday();
 
-  const [due, callsToday, pipeline, clientCount, toReview, callLists, meetings, okList, feed, recent, mrr] = await Promise.all([
+  const [due, callsToday, pipeline, clientCount, toReview, callLists, meetings, okList, mrr] = await Promise.all([
     dueTasks(),
     db
       .select({ outcome: activities.outcome, n: sql<number>`count(*)` })
@@ -65,13 +60,6 @@ export default async function Dashboard() {
       .where(and(eq(tasks.type, "meeting"), isNull(tasks.completedAt), gte(tasks.dueAt, today), lte(tasks.dueAt, tonight)))
       .orderBy(asc(tasks.dueAt)),
     waitingApprovals(),
-    recentActivity(8),
-    db
-      .select({ a: activities, first: contacts.firstName, last: contacts.lastName })
-      .from(activities)
-      .leftJoin(contacts, eq(activities.contactId, contacts.id))
-      .orderBy(desc(activities.occurredAt))
-      .limit(6),
     currentMrr().catch(() => 0),
   ]);
 
@@ -104,7 +92,7 @@ export default async function Dashboard() {
     <div className="mx-auto max-w-7xl space-y-5">
       <div className="flex flex-wrap items-center justify-end gap-3">
         <Link
-          href="/team"
+          href="#team"
           className="flex items-center gap-2.5 rounded-full bg-ink-900/70 px-4 py-2 text-sm text-zinc-200 ring-1 ring-ink-700 backdrop-blur-md hover:ring-ink-600"
         >
           <LiveDot live={liveDepts > 0} /> {liveDepts} of {DEPARTMENTS.length} departments live
@@ -297,84 +285,35 @@ export default async function Dashboard() {
         </Panel>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-5">
-        <Panel
-          label="Live team feed"
-          className="lg:col-span-3"
-          right={
-            <Link href="/team" className="os-pill flex items-center gap-1.5 text-sm text-accent-400 hover:text-white">
-              Open Team <Arrow className="size-3.5" />
-            </Link>
-          }
-        >
-          {feed.length ? (
-            <ul className="divide-y divide-ink-800 px-5 pb-2">
-              {feed.map((f) => (
-                <li key={f.id} className="os-rise flex items-baseline gap-3 py-2.5 text-sm">
-                  <span className="w-[70px] shrink-0 font-mono text-[11px] text-zinc-500">{when(f.occurredAt)}</span>
-                  <span className="w-[104px] shrink-0 text-[13px] font-semibold" style={{ color: deptColor(f.department) }}>
-                    {f.department}
-                  </span>
-                  <span className="min-w-0 text-zinc-200">
-                    {f.link ? (
-                      <a href={f.link} className="hover:text-white" target={f.link.startsWith("http") ? "_blank" : undefined} rel="noreferrer">
-                        {f.text}
-                      </a>
-                    ) : (
-                      f.text
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="px-5 pb-4">
-              <p className="py-4 text-sm text-zinc-400">
-                Your agents report here once they&apos;re on. Until then, here&apos;s your own latest activity.
-              </p>
-              <ul className="divide-y divide-ink-800">
-                {recent.map(({ a, first, last }) => (
-                  <li key={a.id} className="flex items-center gap-3 py-2.5 text-sm">
-                    <span className="w-[70px] shrink-0 font-mono text-[11px] text-zinc-500">{when(a.occurredAt)}</span>
-                    <span className="text-zinc-400">{ACTIVITY_LABELS[a.type]}</span>
-                    {a.contactId && (
-                      <Link href={`/contacts/${a.contactId}`} className="truncate text-zinc-100 hover:text-accent-300">
-                        {fullName({ firstName: first ?? "", lastName: last })}
-                      </Link>
-                    )}
-                    {a.outcome && <Badge className={OUTCOME_COLORS[a.outcome]}>{OUTCOME_LABELS[a.outcome]}</Badge>}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </Panel>
-
-        <Panel label="Pipeline" className="lg:col-span-2" right={<Link href="/pipeline" className="text-sm text-accent-400 hover:text-white">Open</Link>}>
-          <div className="space-y-3.5 p-5">
-            {DEAL_STAGES.filter((s) => !["won", "lost"].includes(s)).map((s) => {
-              const p = pipeline.find((x) => x.stage === s);
-              return (
-                <div key={s}>
-                  <div className="flex justify-between text-sm">
-                    <span className="text-zinc-300">{STAGE_LABELS[s]}</span>
-                    <span className="font-bold tabular-nums text-white">
-                      {p?.n ?? 0} <span className="font-normal text-zinc-500">· {money(p?.total ?? 0)}</span>
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-1 bg-ink-800">
-                    <div className="h-1 bg-gradient-to-r from-violet-brand via-hot-500 to-accent-500" style={{ width: `${((p?.n ?? 0) / maxStage) * 100}%` }} />
-                  </div>
+      <TeamSections
+        sp={sp}
+        side={
+            <Panel label="Pipeline" right={<Link href="/pipeline" className="text-sm text-accent-400 hover:text-white">Open</Link>}>
+              <div className="space-y-3.5 p-5">
+                {DEAL_STAGES.filter((s) => !["won", "lost"].includes(s)).map((s) => {
+                  const p = pipeline.find((x) => x.stage === s);
+                  return (
+                    <div key={s}>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-zinc-300">{STAGE_LABELS[s]}</span>
+                        <span className="font-bold tabular-nums text-white">
+                          {p?.n ?? 0} <span className="font-normal text-zinc-500">· {money(p?.total ?? 0)}</span>
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1 bg-ink-800">
+                        <div className="h-1 bg-gradient-to-r from-violet-brand via-hot-500 to-accent-500" style={{ width: `${((p?.n ?? 0) / maxStage) * 100}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+                <div className="flex justify-between border-t border-ink-800 pt-3 text-sm">
+                  <span className="text-zinc-400">Won</span>
+                  <span className="font-bold text-lime-300">{money(pipeline.find((p) => p.stage === "won")?.total ?? 0)}</span>
                 </div>
-              );
-            })}
-            <div className="flex justify-between border-t border-ink-800 pt-3 text-sm">
-              <span className="text-zinc-400">Won</span>
-              <span className="font-bold text-lime-300">{money(pipeline.find((p) => p.stage === "won")?.total ?? 0)}</span>
-            </div>
-          </div>
-        </Panel>
-      </div>
+              </div>
+            </Panel>
+        }
+      />
     </div>
   );
 }
