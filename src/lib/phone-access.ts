@@ -29,11 +29,12 @@ const dataDir = () => path.resolve(/*turbopackIgnore: true*/ process.env.CRM_DAT
 const configFile = () => path.join(dataDir(), "config.json");
 
 function readAll(): Record<string, unknown> {
-  try {
-    return JSON.parse(fs.readFileSync(configFile(), "utf8"));
-  } catch {
-    return {};
+  for (const f of [configFile(), `${configFile()}.bak`]) {
+    try {
+      return JSON.parse(fs.readFileSync(f, "utf8"));
+    } catch {}
   }
+  return {};
 }
 
 export function readPhoneAccess(): PhoneAccess {
@@ -43,8 +44,22 @@ export function readPhoneAccess(): PhoneAccess {
 export function writePhoneAccess(patch: Partial<PhoneAccess>) {
   const all = readAll();
   all.phoneAccess = { ...((all.phoneAccess as PhoneAccess) ?? {}), ...patch };
+  // Same safe write as writeConfig in config.ts: keep a .bak and swap in a complete file.
+  const f = configFile();
   fs.mkdirSync(dataDir(), { recursive: true });
-  fs.writeFileSync(configFile(), JSON.stringify(all, null, 2), { mode: 0o600 });
+  try {
+    JSON.parse(fs.readFileSync(f, "utf8"));
+    fs.copyFileSync(f, `${f}.bak`);
+  } catch {}
+  const tmp = `${f}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(all, null, 2), { mode: 0o600 });
+  try {
+    fs.renameSync(tmp, f);
+  } catch {
+    // Windows can refuse the swap while another process has the file open; fall back to a plain copy.
+    fs.copyFileSync(tmp, f);
+    fs.rmSync(tmp, { force: true });
+  }
 }
 
 const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");

@@ -63,17 +63,41 @@ type AppConfig = {
 
 const file = () => path.join(DATA_DIR, "config.json");
 
-export function readConfig(): AppConfig {
+function parse(f: string): AppConfig | null {
   try {
-    return JSON.parse(fs.readFileSync(file(), "utf8")) as AppConfig;
+    const v = JSON.parse(fs.readFileSync(f, "utf8"));
+    return v && typeof v === "object" ? (v as AppConfig) : null;
   } catch {
-    return {};
+    return null;
   }
 }
 
+/** Reads settings. If config.json is missing or half-written, falls back to the last good copy (config.json.bak). */
+export function readConfig(): AppConfig {
+  return parse(file()) ?? parse(`${file()}.bak`) ?? {};
+}
+
+/**
+ * Saves settings without ever losing them: keeps the last good file as config.json.bak and writes the new one
+ * atomically (temp file + rename), so a read during a write can't see a half-written file and wipe everything.
+ */
 export function writeConfig(patch: Partial<AppConfig>) {
-  const next = { ...readConfig(), ...patch };
-  fs.writeFileSync(file(), JSON.stringify(next, null, 2), { mode: 0o600 });
+  writeConfigFile({ ...readConfig(), ...patch });
+}
+
+export function writeConfigFile(next: object) {
+  const f = file();
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  if (parse(f)) fs.copyFileSync(f, `${f}.bak`);
+  const tmp = `${f}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+  try {
+    fs.renameSync(tmp, f);
+  } catch {
+    // Windows can refuse the swap while another process has the file open; fall back to a plain copy.
+    fs.copyFileSync(tmp, f);
+    fs.rmSync(tmp, { force: true });
+  }
 }
 
 /** API key saved in Settings wins over the ANTHROPIC_API_KEY environment variable. */

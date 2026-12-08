@@ -15,6 +15,7 @@ import fs from "node:fs";
 import { Badge, Button, Card, Field, Input, PageHeader } from "@/components/ui";
 import { ContractEditor } from "@/components/contracts/contract-editor";
 import { SendContractForm } from "@/components/contracts/send-contract-form";
+import { GoogleConnectButtons } from "@/components/google-connect";
 import { date, dateTime, fullName, toDateInput } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -135,13 +136,17 @@ export default async function ContractPage({ params }: PageProps<"/contracts/[id
                     again={c.status === "sent" && viaGoogle}
                     blocked={missing.length ? `Fill in first: ${missing.map(fieldLabel).join(", ")}. Save, then send.` : null}
                   />
+                ) : gmail ? (
+                  <div className="space-y-2 rounded-md bg-amber-500/10 p-3 ring-1 ring-amber-500/30">
+                    <p className="text-xs text-amber-200">One-time step: reconnect Google so Rapport can put contracts in your Drive. Approve on the Google page, then click Refresh.</p>
+                    <GoogleConnectButtons connected compact />
+                  </div>
                 ) : (
                   <p className="text-xs text-amber-300">
-                    {gmail ? "One-time step: " : ""}
                     <Link href="/settings" className="underline">
-                      {gmail ? "Reconnect Google in Settings" : "Connect Google in Settings"}
+                      Set up Google in Settings
                     </Link>{" "}
-                    so Rapport can put contracts in your Drive.
+                    (Gmail and Google Calendar card) so Rapport can put contracts in your Drive.
                   </p>
                 )}
                 <ol className="list-decimal space-y-1 pl-4 text-xs text-zinc-400">
