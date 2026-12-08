@@ -85,7 +85,7 @@ const hostOnly = (h: string) => h.trim().toLowerCase().replace(/:\d+$/, "");
  * Next.js adds x-forwarded-* headers to every request itself, so those count only when they point somewhere other than this PC.
  * "tailscale serve" sends the phone's 100.x address in x-forwarded-for and the ts.net name in x-forwarded-host.
  */
-export function isLocalRequest(h: Headers) {
+export function isLocalRequest(h: Headers, method = "POST") {
   const host = (h.get("host") ?? "").toLowerCase();
   if (!LOOPBACK.has(hostOnly(host))) return false;
   const fwdHost = h.get("x-forwarded-host");
@@ -93,6 +93,9 @@ export function isLocalRequest(h: Headers) {
   const fwdFor = h.get("x-forwarded-for");
   if (fwdFor && fwdFor.split(",").some((x) => !LOOPBACK.has(x.trim().toLowerCase()))) return false;
   if (h.get("forwarded") || h.get("tailscale-user-login") || h.get("x-real-ip")) return false;
+  // Opening a Rapport page from another site is fine (Google's sign-in sends the browser back to /api/google/callback);
+  // only a change sent from another site (a POST, a server action) is refused.
+  if (method === "GET" || method === "HEAD") return true;
   const site = h.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return false;
   const origin = h.get("origin");

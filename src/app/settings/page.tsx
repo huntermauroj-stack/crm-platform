@@ -27,7 +27,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
-  const onPc = isLocalRequest(await headers());
+  const onPc = isLocalRequest(await headers(), "GET");
   const ai = aiConfigured();
   const cfg = readConfig();
   const saved = cfg.anthropicApiKey;

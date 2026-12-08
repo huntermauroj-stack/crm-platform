@@ -10,7 +10,7 @@ const OFF_PAGE = `<!doctype html><html><head><meta name="viewport" content="widt
 <div><div style="font-size:22px;font-weight:700;color:#fff;margin-bottom:8px">Phone access is off</div>Turn it on in Rapport on your PC: Settings, Phone access.</div></body></html>`;
 
 export function proxy(req: NextRequest) {
-  if (isLocalRequest(req.headers)) return NextResponse.next();
+  if (isLocalRequest(req.headers, req.method)) return NextResponse.next();
 
   if (!readPhoneAccess().enabled) {
     return new NextResponse(OFF_PAGE, { status: 403, headers: { "content-type": "text/html; charset=utf-8" } });

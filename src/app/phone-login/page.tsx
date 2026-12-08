@@ -7,7 +7,7 @@ export const metadata = { title: "Sign in" };
 export const dynamic = "force-dynamic";
 
 export default async function PhoneLogin({ searchParams }: PageProps<"/phone-login">) {
-  if (isLocalRequest(await headers())) redirect("/");
+  if (isLocalRequest(await headers(), "GET")) redirect("/");
   const sp = await searchParams;
   const error = typeof sp.e === "string" ? sp.e : null;
   const next = typeof sp.next === "string" ? sp.next : "/";
