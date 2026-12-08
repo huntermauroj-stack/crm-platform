@@ -67,13 +67,13 @@ export async function sendDirection(fd: FormData) {
   const text = String(fd.get("text") ?? "").trim();
   if (!text || !isRecipient(toWho)) return;
   await sendTeamMessage(toWho, text.slice(0, 8000));
-  revalidatePath("/team");
+  revalidatePath("/");
 }
 
 export async function resendDirection(id: number) {
   const { resendTeamMessage } = await import("./team-messages");
   await resendTeamMessage(id);
-  revalidatePath("/team");
+  revalidatePath("/");
 }
 
 export async function saveClaudeLink(fd: FormData) {
