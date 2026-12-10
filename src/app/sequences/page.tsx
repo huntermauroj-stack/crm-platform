@@ -51,6 +51,30 @@ export default async function SequencesPage() {
           Sales Support is paused on the Automations page, so no follow-ups will send.
         </div>
       )}
+      <Card className="mb-6 overflow-hidden">
+        <form action="/sequences/call" className="flex flex-wrap items-end gap-3 bg-gradient-to-r from-accent-500/10 via-transparent to-fuchsia-500/10 p-4">
+          <div className="min-w-56 flex-1">
+            <div className="text-lg font-bold text-white">Call workspace</div>
+            <p className="text-xs text-zinc-400">One screen per lead: score, call angle, reviews, website issue, notes and history, a ready-to-edit email, and a quick call log. Save and it loads the next lead.</p>
+          </div>
+          <Field label="Call through" className="min-w-64">
+            <Select name="q" defaultValue="top">
+              <option value="top">Top leads by score (not touched in 7 days)</option>
+              {seqs.map((s) => (
+                <option key={s.id} value={`seq:${s.id}`}>
+                  Sequence: {s.name} ({enrolls.filter((x) => x.e.sequenceId === s.id && x.e.status === "active").length} active)
+                </option>
+              ))}
+              {listRows.map((l) => (
+                <option key={l.id} value={`list:${l.id}`}>
+                  Call list: {l.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Button variant="primary">Start calling →</Button>
+        </form>
+      </Card>
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           {seqs.map((s) => {
