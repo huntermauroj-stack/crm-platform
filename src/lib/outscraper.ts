@@ -22,6 +22,11 @@ export type MapsPlace = {
   business_status?: string | null;
   location_link?: string | null;
   owner_title?: string | null;
+  photos_count?: number | null;
+  working_hours?: unknown;
+  description?: string | null;
+  about?: Record<string, unknown> | null;
+  verified?: boolean | null;
 };
 
 type OutscraperResponse = { id?: string; status?: string; results_location?: string; data?: unknown; errorMessage?: string; error?: string };
@@ -126,4 +131,32 @@ function logUsage(n: number) {
 export function usageLast30Days() {
   const cutoff = Date.now() - 30 * 86_400_000;
   return (readConfig().outscraperUsage ?? []).filter((u) => u.at > cutoff).reduce((s, u) => s + u.count, 0);
+}
+
+/** The newest Google reviews for one place, with whether the owner replied to each (about 20 reviews, a few cents after the free 500 a month). */
+export async function recentReviews(placeId: string, limit = 20): Promise<{ at: Date | null; replied: boolean }[]> {
+  const key = outscraperKey();
+  if (!key) throw new Error("Add your Outscraper API key first.");
+  const p = new URLSearchParams({ reviewsLimit: String(limit), sort: "newest", language: "en", async: "true", ignoreEmpty: "false" });
+  p.append("query", placeId);
+  let body = await call(`${API}/maps/reviews-v3?${p}`, key);
+  const started = Date.now();
+  while (body.status && body.status.toLowerCase() === "pending") {
+    if (Date.now() - started > 5 * 60_000) throw new Error("Outscraper reviews check took longer than 5 minutes.");
+    await sleep(3000);
+    body = await call(body.results_location || `${API}/requests/${body.id}`, key);
+  }
+  const data = Array.isArray(body.data) ? body.data : [];
+  const places = (data.every(Array.isArray) ? (data as unknown[][]).flat() : data) as {
+    reviews_data?: { review_timestamp?: number; review_datetime_utc?: string; owner_answer?: string | null }[];
+  }[];
+  return (places[0]?.reviews_data ?? []).map((r) => {
+    let at: Date | null = null;
+    if (r.review_timestamp) at = new Date(r.review_timestamp * 1000);
+    else if (r.review_datetime_utc) {
+      const t = Date.parse(r.review_datetime_utc.replace(/^(\d{2})\/(\d{2})\/(\d{4})/, "$3-$1-$2"));
+      if (!Number.isNaN(t)) at = new Date(t);
+    }
+    return { at, replied: Boolean(r.owner_answer && String(r.owner_answer).trim()) };
+  });
 }

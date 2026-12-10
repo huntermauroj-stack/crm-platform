@@ -16,6 +16,7 @@ export const NAV: { href: string; label: string; icon: IconName; group?: string 
   { href: "/emails", label: "Emails", icon: "mail" },
   { href: "/sequences", label: "Sequences", icon: "send" },
   { href: "/pipeline", label: "Pipeline", icon: "pipeline" },
+  { href: "/scorecards", label: "Scorecard", icon: "chart" },
   { href: "/contracts", label: "Contracts", icon: "contract" },
   { href: "/tasks", label: "Tasks", icon: "check" },
   { href: "/reports", label: "Reports", icon: "chart" },

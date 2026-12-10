@@ -519,6 +519,23 @@ export const timeEntries = sqliteTable(
 
 export type Subscription = typeof subscriptions.$inferSelect;
 export type Payment = typeof payments.$inferSelect;
+/** Google + AI visibility scorecards: 15 checks across 5 areas, run automatically from public info. */
+export const scorecards = sqliteTable("scorecards", {
+  id: id(),
+  contactId: integer("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+  name: text("name").notNull(),
+  trade: text("trade").notNull(),
+  town: text("town").notNull(),
+  website: text("website"),
+  /** Businesses AI or Google Maps recommends instead, comma separated. */
+  picks: text("picks"),
+  /** JSON: { [checkId]: { score: 0 | 1 | 2 | null, note, source, auto } } plus run notes. */
+  results: text("results").notNull(),
+  total: integer("total"),
+  createdAt: createdAt(),
+});
+
+export type Scorecard = typeof scorecards.$inferSelect;
 export type Site = typeof sites.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 export type ProjectStep = typeof projectSteps.$inferSelect;
