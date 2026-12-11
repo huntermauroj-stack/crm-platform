@@ -69,7 +69,7 @@ export function ContractPreview({ body, fields, sig }: { body: string; fields: C
               <div>{sig.providerName}</div>
               <SigLine label="Signature" value={sig.providerSigned} script />
               <SigLine label="Name" value={sig.providerSigner} />
-              <SigLine label="Title" value="Founder" />
+              <SigLine label="Title" value="Member" />
               <SigLine label="Date signed" value={sig.providerDate} />
             </div>
             <div>

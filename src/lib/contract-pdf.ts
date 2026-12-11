@@ -83,7 +83,7 @@ export function contractPdf(c: Contract): Promise<Buffer> {
         line("Date signed", date);
         return y;
       };
-      const y1 = col(66, "Provider", sig.providerName, sig.providerSigned, sig.providerSigner, "Founder", sig.providerDate);
+      const y1 = col(66, "Provider", sig.providerName, sig.providerSigned, sig.providerSigner, "Member", sig.providerDate);
       const y2 = col(66 + colW + 24, "Client", sig.clientBusiness, sig.clientSigned, sig.clientName, sig.clientTitle, sig.clientDate);
       doc.x = 66;
       doc.y = Math.max(y1, y2) + 4;
