@@ -4,7 +4,7 @@ import { z } from "zod";
 import { inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { IDEA_KINDS, problems } from "@/db/schema";
-import { ANALYSIS_MODEL, aiConfigured, anthropic } from "./ai";
+import { IDEAS_MODEL, aiConfigured, anthropic, fallbackFor } from "./ai";
 import { currentOffers, readConfig, writeConfig, type OpportunityIdeas } from "./config";
 import { scanCallNotes } from "./problems";
 
@@ -63,10 +63,9 @@ export async function generateIdeas(): Promise<OpportunityIdeas | null> {
     .map(([theme, t]) => `## ${theme} (${t.owners.size} ${t.owners.size === 1 ? "owner" : "owners"})\n${t.examples.map((e) => `- ${e}`).join("\n")}`)
     .join("\n\n");
   const res = await anthropic().beta.messages.parse({
-    model: ANALYSIS_MODEL,
+    model: IDEAS_MODEL,
     max_tokens: 16000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
+    ...fallbackFor(IDEAS_MODEL),
     system: SYSTEM,
     output_config: { effort: "medium", format: betaZodOutputFormat(IdeasOutput) },
     messages: [{ role: "user", content: `<current_offers>\n${currentOffers() || "(not listed)"}\n</current_offers>\n\n<problems_by_theme>\n${input}\n</problems_by_theme>` }],
@@ -86,7 +85,15 @@ export async function generateIdeas(): Promise<OpportunityIdeas | null> {
 
 const g = globalThis as unknown as { __oppRefresh?: Promise<void> | null };
 
-/** Scan new call notes, then refresh the ideas if anything new came in. Runs in the background, one at a time. */
+/** Background idea rebuilds happen at most once a day; the "Refresh ideas" button still runs one right away. */
+const IDEAS_EVERY_MS = 24 * 60 * 60 * 1000;
+
+export function ideasDueToday() {
+  const at = readConfig().opportunityIdeas?.at ?? 0;
+  return Date.now() - at >= IDEAS_EVERY_MS;
+}
+
+/** Scan new call notes, then refresh the ideas if anything new came in and the last rebuild is a day old. Runs in the background, one at a time. */
 export function queueOpportunityRefresh() {
   if (!aiConfigured() || g.__oppRefresh) return;
   g.__oppRefresh = (async () => {
@@ -95,7 +102,7 @@ export function queueOpportunityRefresh() {
         const r = await scanCallNotes(25);
         if (r.scanned < 25) break;
       }
-      if (await ideasAreStale()) await generateIdeas();
+      if (ideasDueToday() && (await ideasAreStale())) await generateIdeas();
       writeConfig({ opportunityError: undefined });
     } catch (e) {
       console.error("opportunity refresh failed", e);

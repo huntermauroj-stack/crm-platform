@@ -1,7 +1,7 @@
 import "server-only";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { CallAnalysisSchema, type CallAnalysis } from "./analysis-schema";
-import { ANALYSIS_MODEL, aiConfigured, anthropic } from "./ai";
+import { ANALYSIS_MODEL, CALL_MODEL, aiConfigured, anthropic, fallbackFor } from "./ai";
 import { problemContext } from "./problems";
 
 export { ANALYSIS_MODEL, aiConfigured };
@@ -14,10 +14,9 @@ Write the follow-up email in a warm, direct, plain style from the salesperson, r
 
 export async function analyzeTranscript(opts: { transcript: string; contactContext: string }): Promise<CallAnalysis> {
   const response = await anthropic().beta.messages.parse({
-    model: ANALYSIS_MODEL,
+    model: CALL_MODEL,
     max_tokens: 16000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
+    ...fallbackFor(CALL_MODEL),
     system: SYSTEM,
     output_config: { effort: "medium", format: betaZodOutputFormat(CallAnalysisSchema) },
     messages: [

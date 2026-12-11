@@ -1,5 +1,6 @@
 import { DATA_DIR } from "@/db";
-import { aiConfigured, ANALYSIS_MODEL } from "@/lib/analyze";
+import { aiConfigured } from "@/lib/analyze";
+import { AI_JOBS } from "@/lib/ai";
 import { WHISPER_MODEL } from "@/lib/transcribe";
 import { Badge, Button, Card, Input, PageHeader } from "@/components/ui";
 import { readConfig } from "@/lib/config";
@@ -244,8 +245,15 @@ export default async function SettingsPage() {
               </span>
             )}
           </Row>
-          <Row label="Analysis model">
-            <code>{ANALYSIS_MODEL}</code> <span className="text-zinc-500">(override with ANALYSIS_MODEL)</span>
+          <Row label="AI models">
+            <ul className="space-y-0.5">
+              {AI_JOBS.map((j) => (
+                <li key={j.job}>
+                  {j.job}: <code>{j.model}</code>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-1 text-xs text-zinc-500">Each job uses the lightest model that does it well. Scorecard web checks use Sonnet.</div>
           </Row>
           <Row label="Speech-to-text">
             <code>{WHISPER_MODEL}</code> <span className="text-zinc-500">runs locally and free; override with WHISPER_MODEL</span>
