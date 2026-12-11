@@ -59,7 +59,7 @@ export function IdeaPanel({ data, ai, running, error, stale }: { data?: Opportun
         {data && data.ideas.length > 0 && (
           <p className="text-[11px] text-zinc-600">
             Updated {dateTime(new Date(data.at))}
-            {stale && !running ? " · new calls since, refreshing soon" : ""}
+            {stale && !running ? " · new calls since; ideas update once a day, or press Refresh" : ""}
           </p>
         )}
       </div>

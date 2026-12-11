@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { activities, contacts, problems, SOLVABILITY } from "@/db/schema";
 import { ProblemSchema, type ExtractedProblem } from "./analysis-schema";
 import { currentOffers } from "./config";
-import { ANALYSIS_MODEL, anthropic } from "./ai";
+import { NOTES_MODEL, RECHECK_MODEL, anthropic, fallbackFor } from "./ai";
 import { fullName } from "./format";
 import { SERVICES } from "./service-signals";
 
@@ -102,10 +102,9 @@ export async function scanCallNotes(limit = 25): Promise<{ scanned: number; foun
         if (c) who = `${fullName(c)}${c.title ? `, ${c.title}` : ""}`;
       }
       const res = await anthropic().beta.messages.parse({
-        model: ANALYSIS_MODEL,
+        model: NOTES_MODEL,
         max_tokens: 8000,
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
+        ...fallbackFor(NOTES_MODEL),
         system: EXTRACT_SYSTEM,
         output_config: { effort: "low", format: betaZodOutputFormat(NotesExtraction) },
         messages: [{ role: "user", content: `${ctx}\n\n<prospect>${who || "Unknown"}</prospect>\n\n<call_notes>\n${a.body}\n</call_notes>` }],
@@ -140,10 +139,9 @@ export async function recheckOpenProblems(): Promise<{ checked: number; nowSolva
   for (let i = 0; i < open.length; i += 60) {
     const batch = open.slice(i, i + 60);
     const res = await anthropic().beta.messages.parse({
-      model: ANALYSIS_MODEL,
+      model: RECHECK_MODEL,
       max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
+      ...fallbackFor(RECHECK_MODEL),
       system:
         "For each prospect problem, decide whether the salesperson can solve it with the offers they sell today (yes, partially, or no). Return one result per problem id, with a one-sentence note naming the offer that covers it or what is missing.",
       output_config: { effort: "medium", format: betaZodOutputFormat(Recheck) },
