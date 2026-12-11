@@ -8,6 +8,10 @@ import { money, relative } from "@/lib/format";
 
 export const metadata = { title: "Companies" };
 
+// Drizzle drops the table name from columns when a query has one table, so "company_id" = "id" inside a
+// subquery compared the inner table to itself and every company looked identical (all "client"). Qualify it.
+const COMPANY_ID = sql.raw('"companies"."id"');
+
 export default async function CompaniesPage({ searchParams }: PageProps<"/companies">) {
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
@@ -19,10 +23,10 @@ export default async function CompaniesPage({ searchParams }: PageProps<"/compan
       industry: companies.industry,
       size: companies.size,
       location: companies.location,
-      contactCount: sql<number>`(select count(*) from ${contacts} where ${contacts.companyId} = ${companies.id})`,
-      clientCount: sql<number>`(select count(*) from ${contacts} where ${contacts.companyId} = ${companies.id} and ${contacts.status} = 'client')`,
-      openValue: sql<number>`(select coalesce(sum(${deals.value}),0) from ${deals} where ${deals.companyId} = ${companies.id} and ${deals.stage} not in ('won','lost'))`,
-      lastContact: sql<number | null>`(select max(${contacts.lastContactedAt}) from ${contacts} where ${contacts.companyId} = ${companies.id})`,
+      contactCount: sql<number>`(select count(*) from ${contacts} where ${contacts.companyId} = ${COMPANY_ID})`,
+      clientCount: sql<number>`(select count(*) from ${contacts} where ${contacts.companyId} = ${COMPANY_ID} and ${contacts.status} = 'client')`,
+      openValue: sql<number>`(select coalesce(sum(${deals.value}),0) from ${deals} where ${deals.companyId} = ${COMPANY_ID} and ${deals.stage} not in ('won','lost'))`,
+      lastContact: sql<number | null>`(select max(${contacts.lastContactedAt}) from ${contacts} where ${contacts.companyId} = ${COMPANY_ID})`,
     })
     .from(companies)
     .where(q ? or(like(companies.name, `%${q}%`), like(companies.industry, `%${q}%`), like(companies.domain, `%${q}%`)) : undefined)
