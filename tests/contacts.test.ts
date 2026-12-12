@@ -19,6 +19,62 @@ test("importContacts creates a contact and splits the full name", async () => {
   assert.deepEqual(rows, [{ first: "Ada", last: "Lovelace" }]);
 });
 
+test("importContacts ignores blank cells on email matches and scores new tags with saved notes", async () => {
+  const email = "office@example.com";
+  const notes = "Google: 4.9 stars, 200 reviews";
+  const [contact] = await db.insert(contacts).values({
+    firstName: "Mina", lastName: "Lee", email, notes, status: "client", source: "Referral",
+  }).returning();
+
+  const result = await importContacts(
+    [{ email, firstName: "  ", lastName: "", notes: " ", tags: "no-website" }],
+    { updateExisting: true, defaultStatus: "lead", source: "New list" },
+  );
+
+  assert.equal(result.updated, 1);
+  const [updated] = await db.select().from(contacts).where(eq(contacts.id, contact.id));
+  assert.equal(updated.firstName, "Mina");
+  assert.equal(updated.lastName, "Lee");
+  assert.equal(updated.notes, notes);
+  assert.equal(updated.status, "client");
+  assert.equal(updated.source, "Referral");
+  assert.equal(updated.tags, "no-website");
+  assert.equal(updated.leadScore, 100);
+});
+
+test("importContacts keeps the name on a phone match and scores new notes with saved tags", async () => {
+  const [contact] = await db.insert(contacts).values({
+    firstName: "Sam", phone: "(704) 555-0101", tags: "broken-website",
+  }).returning();
+  const notes = "Google: 4.9 stars, 200 reviews";
+  const result = await importContacts([{ phone: "7045550101", notes }], { updateExisting: true });
+
+  assert.equal(result.updated, 1);
+  const [updated] = await db.select().from(contacts).where(eq(contacts.id, contact.id));
+  assert.equal(updated.firstName, "Sam");
+  assert.equal(updated.tags, "broken-website");
+  assert.equal(updated.notes, notes);
+  assert.equal(updated.leadScore, 96);
+});
+
+test("importContacts uses fallback names for new contacts and accepts a supplied name on update", async () => {
+  const email = "inbox@example.com";
+  const phone = "7045550102";
+  const result = await importContacts([{ email }, { phone }], { updateExisting: true });
+  assert.equal(result.created, 2);
+  const [byEmail] = await db.select().from(contacts).where(eq(contacts.email, email));
+  const [byPhone] = await db.select().from(contacts).where(eq(contacts.phone, phone));
+  assert.equal(byEmail.firstName, "inbox");
+  assert.equal(byPhone.firstName, "Unknown");
+  assert.equal(byPhone.leadScore, 0);
+
+  await importContacts([{ phone, fullName: "Alex Kim" }], { updateExisting: true });
+  const [updated] = await db.select().from(contacts).where(eq(contacts.id, byPhone.id));
+  assert.equal(updated.firstName, "Alex");
+  assert.equal(updated.lastName, "Kim");
+  assert.equal(updated.leadScore, 10);
+});
+
 test("addContactsToList skips an existing member", async () => {
   const [list] = await db.insert(lists).values({ name: "Follow up" }).returning();
   const [contact] = await db.insert(contacts).values({ firstName: "Grace" }).returning();
