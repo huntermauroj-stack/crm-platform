@@ -85,6 +85,13 @@
       "when": 1797105586850,
       "tag": "0011_builds",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797110936511,
+      "tag": "0012_chief_messages",
+      "breakpoints": true
     }
   ]
 }
