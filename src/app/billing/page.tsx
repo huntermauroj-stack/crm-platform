@@ -4,7 +4,8 @@ import { db } from "@/db";
 import { contacts, payments, PLANS, subscriptions } from "@/db/schema";
 import { currentMrr, paidBySubscription } from "@/lib/billing";
 import { BUYOUT, LATE_AFTER_DAYS, LATE_FEE, PLAN_INFO } from "@/lib/billing-defs";
-import { deleteSubscription, importWonDeals, markPaid, saveSubscription, setSubscriptionStatus } from "@/lib/billing-actions";
+import { importWonDeals, markPaid, saveSubscription, setSubscriptionStatus } from "@/lib/billing-actions";
+import { DeleteSubscriptionButton } from "@/components/delete-subscription-button";
 import { Badge, Button, Card, cx, Empty, Field, Input, PageHeader, Select, Stat } from "@/components/ui";
 import { addDays, date, fullName, money, toDateInput } from "@/lib/format";
 
@@ -21,7 +22,12 @@ const STATUS_COLORS: Record<string, string> = {
 export default async function BillingPage() {
   const [subs, mrr, paid, people, recent] = await Promise.all([
     db
-      .select({ s: subscriptions, firstName: contacts.firstName, lastName: contacts.lastName })
+      .select({
+        s: subscriptions,
+        firstName: contacts.firstName,
+        lastName: contacts.lastName,
+        hasPayments: sql<number>`exists(select 1 from ${payments} where ${payments.subscriptionId} = ${subscriptions.id})`,
+      })
       .from(subscriptions)
       .leftJoin(contacts, eq(contacts.id, subscriptions.contactId))
       .orderBy(sql`case ${subscriptions.status} when 'active' then 0 when 'paused' then 1 else 2 end`, subscriptions.nextDueAt),
@@ -70,7 +76,7 @@ export default async function BillingPage() {
         <Card title="Clients and plans" className="overflow-hidden lg:col-span-2">
           {subs.length ? (
             <ul className="divide-y divide-ink-700">
-              {subs.map(({ s, firstName, lastName }) => {
+              {subs.map(({ s, firstName, lastName, hasPayments }) => {
                 const info = PLAN_INFO[s.plan];
                 const isLate = s.status === "active" && s.nextDueAt != null && s.nextDueAt < lateCutoff;
                 const isDue = s.status === "active" && s.nextDueAt != null && s.nextDueAt < now;
@@ -137,11 +143,7 @@ export default async function BillingPage() {
                             </Button>
                           </form>
                         )}
-                        <form action={deleteSubscription.bind(null, s.id)}>
-                          <Button size="sm" variant="ghost" title="Delete this billing row">
-                            ✕
-                          </Button>
-                        </form>
+                        <DeleteSubscriptionButton id={s.id} name={s.name} hasPayments={!!hasPayments} />
                       </div>
                     </div>
                   </li>

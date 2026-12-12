@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, notInArray, sql } from "drizzle-orm";
+import { and, eq, notExists, notInArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { companies, contacts, deals, payments, PLANS, SUB_STATUSES, subscriptions, type Plan, type SubStatus } from "@/db/schema";
@@ -84,7 +84,13 @@ export async function setSubscriptionStatus(id: number, status: SubStatus) {
 }
 
 export async function deleteSubscription(id: number) {
-  await db.delete(subscriptions).where(eq(subscriptions.id, id));
+  // Check in the DELETE itself so a new payment cannot be lost to the cascade.
+  const history = db.select({ id: payments.id }).from(payments).where(eq(payments.subscriptionId, id));
+  const [deleted] = await db
+    .delete(subscriptions)
+    .where(and(eq(subscriptions.id, id), notExists(history)))
+    .returning({ id: subscriptions.id });
+  if (!deleted) return setSubscriptionStatus(id, "cancelled");
   refresh();
 }
 
