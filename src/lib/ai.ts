@@ -15,6 +15,8 @@ export const IDEAS_MODEL = process.env.IDEAS_MODEL ?? override ?? "claude-sonnet
 export const NOTES_MODEL = process.env.NOTES_MODEL ?? override ?? "claude-haiku-5-5";
 /** Re-checking open problems against current offers: simple yes/partly/no sorting. */
 export const RECHECK_MODEL = process.env.RECHECK_MODEL ?? override ?? "claude-haiku-5-5";
+/** Website / 3D builds when GPT Astra (Codex on this PC) can't run. */
+export const BUILD_FALLBACK_MODEL = process.env.BUILD_FALLBACK_MODEL ?? "claude-sonnet-5-5";
 /** Kept for older imports and the Settings page; the main model a key is checked against. */
 export const ANALYSIS_MODEL = CALL_MODEL;
 
@@ -24,6 +26,7 @@ export const AI_JOBS: { job: string; model: string }[] = [
   { job: "Opportunity ideas (once a day)", model: IDEAS_MODEL },
   { job: "Call note scan", model: NOTES_MODEL },
   { job: "Problem re-check", model: RECHECK_MODEL },
+  { job: "Website / 3D builds", model: `gpt-6.3-astra via Codex on this PC (ChatGPT plan), else ${BUILD_FALLBACK_MODEL}` },
 ];
 
 /** Server-side refusal fallback only exists for Sonnet/Opus/Fable models, not Haiku. */

@@ -109,6 +109,9 @@ export default async function DeliveryPage() {
                             Preview
                           </a>
                         )}
+                        <Link href={`/builds?projectId=${p.id}`} className="px-1 text-[11px] text-zinc-400 hover:text-accent-300 hover:underline">
+                          Build
+                        </Link>
                         {p.liveUrl && (
                           <a href={p.liveUrl} target="_blank" rel="noreferrer" className="px-1 text-[11px] text-emerald-300 hover:underline">
                             Live

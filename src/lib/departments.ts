@@ -20,7 +20,7 @@ export const DEPT_INFO: Record<Department, { code: string; color: string; head: 
     code: "DELIVER",
     color: "#b6f23a",
     head: "Head of Delivery",
-    jobs: ["Preview builder", "Design reviewer", "Onboarding"],
+    jobs: ["Builder (Astra)", "Design reviewer", "Onboarding"],
     blurb: "Builds and checks preview sites and client sites.",
   },
   Marketing: {

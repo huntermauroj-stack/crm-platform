@@ -653,3 +653,36 @@ export const contracts = sqliteTable(
   (t) => [index("contracts_contact_idx").on(t.contactId), index("contracts_status_idx").on(t.status)],
 );
 export type Contract = typeof contracts.$inferSelect;
+
+/** Website / 3D build jobs. Run by GPT Astra through the Codex CLI on this PC, or by Claude when Codex isn't available. */
+export const builds = sqliteTable(
+  "builds",
+  {
+    id: id(),
+    title: text("title").notNull(),
+    brief: text("brief").notNull(),
+    /** Absolute folder the build writes into. */
+    folder: text("folder").notNull(),
+    /** "auto" = Astra first, Claude if Astra can't run. "claude" = Claude only. */
+    prefer: text("prefer").$type<"auto" | "claude">().notNull().default("auto"),
+    effort: text("effort").$type<"low" | "medium" | "high">().notNull().default("high"),
+    /** Who actually built it. */
+    engine: text("engine").$type<"astra" | "claude">(),
+    status: text("status").$type<"queued" | "running" | "done" | "failed" | "cancelled">().notNull().default("queued"),
+    progress: text("progress"),
+    /** Last part of the builder's output, for troubleshooting. */
+    log: text("log"),
+    /** The builder's final message. */
+    result: text("result"),
+    error: text("error"),
+    /** Why Astra wasn't used, when Claude built it instead. */
+    fallbackReason: text("fallback_reason"),
+    projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
+    startedAt: integer("started_at", { mode: "timestamp" }),
+    finishedAt: integer("finished_at", { mode: "timestamp" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("builds_when_idx").on(t.createdAt)],
+);
+
+export type Build = typeof builds.$inferSelect;

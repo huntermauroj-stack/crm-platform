@@ -59,6 +59,10 @@ type AppConfig = {
   anthropicKeyStatus?: { at: number; ok: boolean; error?: string };
   /** Your details on contracts, remembered from the last one you saved. */
   contractProvider?: { providerName?: string; providerAddress?: string; providerSigner?: string };
+  /** Where website/3D builds are saved. Default: <home>\\Claude builds. */
+  buildsRoot?: string;
+  /** Last check of the Codex CLI (GPT Astra) sign-in. */
+  astraStatus?: { ok: boolean; detail: string; at: number };
 };
 
 const file = () => path.join(DATA_DIR, "config.json");
