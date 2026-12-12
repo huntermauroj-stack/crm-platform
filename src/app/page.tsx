@@ -15,6 +15,7 @@ import { pauseState, waitingApprovals } from "@/lib/agent-feed";
 import { deptColor, GATE_LABELS } from "@/lib/departments";
 import { DEPARTMENTS } from "@/db/schema";
 import { STAGE_LABELS } from "@/lib/labels";
+import { ALL_PAGES, HUBS, PINNED } from "@/lib/nav";
 
 function clock(d: Date) {
   return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -131,6 +132,40 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
               </PillLink>
             )}
           </div>
+        </div>
+      </section>
+
+      <section aria-label="Areas">
+        <div className="os-label mb-2 text-zinc-400">/ Jump in</div>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+          {HUBS.map((h, i) => (
+            <Link
+              key={h.id}
+              href={`/hub/${h.id}`}
+              style={{ "--c": h.color } as React.CSSProperties}
+              className={`os-rise group relative overflow-hidden rounded-2xl bg-ink-900/70 p-5 ring-1 ring-ink-700 backdrop-blur-md transition hover:-translate-y-0.5 hover:ring-[var(--c)] ${i >= 3 ? "lg:col-span-3" : "lg:col-span-2"} ${i === 4 ? "col-span-2" : ""}`}
+            >
+              <span aria-hidden="true" className="pointer-events-none absolute -right-8 -top-8 size-32 rounded-full opacity-20 blur-2xl" style={{ background: h.color }} />
+              <span className="os-label flex items-center gap-2 text-zinc-400">
+                <span className="size-2.5 rounded-[3px]" style={{ background: h.color }} /> {h.pages.length} pages
+              </span>
+              <div className="mt-3 text-2xl font-black text-white">{h.label}</div>
+              <p className="text-sm text-zinc-400">{h.blurb}</p>
+              <p className="mt-3 truncate font-mono text-[11px] text-zinc-500">{h.pages.map((p) => p.label).join(" · ")}</p>
+            </Link>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="os-label mr-1 text-zinc-500">/ Pinned</span>
+          {PINNED.map((href) => {
+            const pg = ALL_PAGES.find((p) => p.href === href);
+            return pg ? (
+              <Link key={href} href={href} className="rounded-full bg-ink-900/70 px-4 py-1.5 text-sm text-zinc-200 ring-1 ring-ink-700 backdrop-blur-md hover:ring-ink-600">
+                {pg.label}
+              </Link>
+            ) : null;
+          })}
+          <Link href="/tasks" className="rounded-full bg-ink-900/70 px-4 py-1.5 text-sm text-zinc-200 ring-1 ring-ink-700 backdrop-blur-md hover:ring-ink-600">Tasks</Link>
         </div>
       </section>
 

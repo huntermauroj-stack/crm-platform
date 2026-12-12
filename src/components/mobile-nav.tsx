@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Icon, type IconName } from "./icons";
 import { cx } from "./ui";
 import { BridgeLogo } from "./os/logo";
-import { NAV } from "./sidebar";
+import { HUBS } from "@/lib/nav";
 
 /** The five things Hunter reaches for most on the phone; everything else lives under More. */
 const TABS: { href: string; label: string; icon: IconName }[] = [
@@ -118,24 +118,36 @@ export function MobileNav({ dueCount, needsOk, version }: { dueCount: number; ne
               />
             </form>
             <div className="os-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-              {NAV.map((item) => {
-                const active = isActive(pathname, item.href);
-                return (
-                  <div key={item.href}>
-                    {item.group && <div className="os-label mb-1 mt-5 px-3 text-zinc-500">/ {item.group}</div>}
-                    <Link
-                      href={item.href}
-                      className={cx(
-                        "flex items-center gap-3 rounded-lg px-3 py-2.5 text-[15px]",
-                        active ? "bg-accent-500/15 text-white" : "text-zinc-300 active:bg-ink-800",
-                      )}
-                    >
-                      <Icon name={item.icon} className={cx("size-5", active ? "text-accent-400" : "text-zinc-500")} />
-                      <span className="flex-1">{item.label}</span>
-                    </Link>
-                  </div>
-                );
-              })}
+              {[{ href: "/", label: "Dashboard", icon: "dashboard" as IconName }, { href: "/tasks", label: "Tasks", icon: "check" as IconName }].map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cx("flex items-center gap-3 rounded-lg px-3 py-2.5 text-[15px]", isActive(pathname, item.href) ? "bg-accent-500/15 text-white" : "text-zinc-300 active:bg-ink-800")}
+                >
+                  <Icon name={item.icon} className="size-5 text-zinc-500" />
+                  <span className="flex-1">{item.label}</span>
+                </Link>
+              ))}
+              {HUBS.map((h) => (
+                <div key={h.id}>
+                  <Link href={`/hub/${h.id}`} className="os-label mb-1 mt-5 flex items-center gap-2 px-3 text-zinc-400">
+                    <span className="size-2.5 rounded-[3px]" style={{ background: h.color }} /> {h.label}
+                  </Link>
+                  {h.pages.map((item) => {
+                    const active = isActive(pathname, item.href);
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        className={cx("flex items-center gap-3 rounded-lg px-3 py-2.5 text-[15px]", active ? "bg-accent-500/15 text-white" : "text-zinc-300 active:bg-ink-800")}
+                      >
+                        <Icon name={item.icon} className={cx("size-5", active ? "text-accent-400" : "text-zinc-500")} />
+                        <span className="flex-1">{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              ))}
               <p className="px-3 pt-5 text-[11px] text-zinc-600">Rapport OS · Version {version} · data lives on your PC</p>
             </div>
           </div>

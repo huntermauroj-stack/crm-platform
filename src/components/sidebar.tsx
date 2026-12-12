@@ -3,34 +3,10 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { Icon, type IconName } from "./icons";
+import { Icon } from "./icons";
 import { cx } from "./ui";
 import { BridgeLogo } from "./os/logo";
-
-export const NAV: { href: string; label: string; icon: IconName; group?: string }[] = [
-  { href: "/", label: "Dashboard", icon: "dashboard" },
-  { href: "/leads", label: "Lead Finder", icon: "search", group: "Sell" },
-  { href: "/lists", label: "Call lists", icon: "phone" },
-  { href: "/contacts", label: "Contacts", icon: "users" },
-  { href: "/companies", label: "Companies", icon: "building" },
-  { href: "/emails", label: "Emails", icon: "mail" },
-  { href: "/sequences", label: "Sequences", icon: "send" },
-  { href: "/pipeline", label: "Pipeline", icon: "pipeline" },
-  { href: "/scorecards", label: "Scorecard", icon: "chart" },
-  { href: "/contracts", label: "Contracts", icon: "contract" },
-  { href: "/tasks", label: "Tasks", icon: "check" },
-  { href: "/reports", label: "Reports", icon: "chart" },
-  { href: "/import", label: "Import", icon: "upload" },
-  { href: "/clients", label: "Clients", icon: "target", group: "Deliver" },
-  { href: "/delivery", label: "Delivery", icon: "list" },
-  { href: "/builds", label: "Builds", icon: "sparkles" },
-  { href: "/sites", label: "Client sites", icon: "globe" },
-  { href: "/automations", label: "Automations", icon: "bolt", group: "Run the business" },
-  { href: "/billing", label: "Billing", icon: "dollar" },
-  { href: "/time", label: "Time", icon: "clock" },
-  { href: "/changes", label: "Change log", icon: "history" },
-  { href: "/settings", label: "Settings", icon: "settings" },
-];
+import { HUBS, PINNED, ALL_PAGES, hubFor, matches } from "@/lib/nav";
 
 export function Sidebar({
   dueCount,
@@ -47,6 +23,7 @@ export function Sidebar({
   const pathname = usePathname();
   const router = useRouter();
   const searchRef = useRef<HTMLInputElement>(null);
+  const current = hubFor(pathname);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -85,31 +62,36 @@ export function Sidebar({
       </form>
 
       <nav className="os-scroll -mx-1 min-h-0 flex-1 space-y-px overflow-y-auto px-1">
-        {NAV.map((item) => {
-          const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+        <SideLink href="/" label="Dashboard" icon="dashboard" active={pathname === "/"} badge={needsOk > 0 ? { n: needsOk, strong: true } : undefined} />
+        <SideLink href="/tasks" label="Tasks" icon="check" active={matches(pathname, "/tasks")} badge={dueCount > 0 ? { n: dueCount } : undefined} />
+        <div className="os-label mb-1 mt-4 px-2 text-zinc-500">/ Pinned</div>
+        {PINNED.map((href) => {
+          const pg = ALL_PAGES.find((p) => p.href === href);
+          return pg ? <SideLink key={href} href={href} label={pg.label} icon={pg.icon} active={matches(pathname, href)} /> : null;
+        })}
+        <div className="os-label mb-1 mt-4 px-2 text-zinc-500">/ Areas</div>
+        {HUBS.map((h) => {
+          const inHub = current?.id === h.id;
           return (
-            <div key={item.href}>
-              {item.group && (
-                <div className="os-label mb-1 mt-4 px-2 text-zinc-500">/ {item.group}</div>
-              )}
+            <div key={h.id}>
               <Link
-                href={item.href}
+                href={`/hub/${h.id}`}
                 className={cx(
-                  "flex items-center gap-2.5 rounded-lg px-2 py-[5px] text-sm transition-colors",
-                  active
-                    ? "bg-gradient-to-r from-accent-500/15 to-transparent text-white shadow-[inset_2px_0_0_var(--color-accent-500)]"
-                    : "text-zinc-400 hover:bg-ink-850 hover:text-zinc-100",
+                  "flex items-center gap-2.5 rounded-lg px-2 py-2 text-sm font-medium transition-colors",
+                  inHub ? "text-white" : "text-zinc-300 hover:bg-ink-850 hover:text-white",
                 )}
               >
-                <Icon name={item.icon} className={cx("size-4", active ? "text-accent-400" : "text-zinc-500")} />
-                <span className="flex-1">{item.label}</span>
-                {item.href === "/" && needsOk > 0 && (
-                  <span className="rounded-full bg-accent-500 px-2 text-[11px] font-bold text-[#030d11]">{needsOk}</span>
-                )}
-                {item.href === "/tasks" && dueCount > 0 && (
-                  <span className="rounded-full bg-accent-500/20 px-1.5 text-[11px] font-semibold text-accent-300">{dueCount}</span>
-                )}
+                <span className="size-2.5 rounded-[3px]" style={{ background: h.color }} />
+                <span className="flex-1">{h.label}</span>
+                <span className="font-mono text-[10px] text-zinc-600">{h.pages.length}</span>
               </Link>
+              {inHub && (
+                <div className="mb-1 ml-[13px] space-y-px border-l border-ink-700 pl-2">
+                  {h.pages.map((p) => (
+                    <SideLink key={p.href} href={p.href} label={p.label} icon={p.icon} active={matches(pathname, p.href)} small />
+                  ))}
+                </div>
+              )}
             </div>
           );
         })}
@@ -133,5 +115,43 @@ export function Sidebar({
         </span>
       </div>
     </aside>
+  );
+}
+
+function SideLink({
+  href,
+  label,
+  icon,
+  active,
+  badge,
+  small,
+}: {
+  href: string;
+  label: string;
+  icon: Parameters<typeof Icon>[0]["name"];
+  active: boolean;
+  badge?: { n: number; strong?: boolean };
+  small?: boolean;
+}) {
+  return (
+    <Link
+      href={href}
+      className={cx(
+        "flex items-center gap-2.5 rounded-lg px-2 text-sm transition-colors",
+        small ? "py-1" : "py-[5px]",
+        active
+          ? "bg-gradient-to-r from-accent-500/15 to-transparent text-white shadow-[inset_2px_0_0_var(--color-accent-500)]"
+          : "text-zinc-400 hover:bg-ink-850 hover:text-zinc-100",
+      )}
+    >
+      <Icon name={icon} className={cx("size-4", active ? "text-accent-400" : "text-zinc-500")} />
+      <span className="flex-1">{label}</span>
+      {badge &&
+        (badge.strong ? (
+          <span className="rounded-full bg-accent-500 px-2 text-[11px] font-bold text-[#030d11]">{badge.n}</span>
+        ) : (
+          <span className="rounded-full bg-accent-500/20 px-1.5 text-[11px] font-semibold text-accent-300">{badge.n}</span>
+        ))}
+    </Link>
   );
 }
