@@ -1,0 +1,314 @@
+import "server-only";
+import { spawn, execFile } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { desc, eq, inArray } from "drizzle-orm";
+import { db } from "@/db";
+import { builds, type Build } from "@/db/schema";
+import { readConfig, writeConfig } from "./config";
+import { aiConfigured, anthropic, BUILD_FALLBACK_MODEL } from "./ai";
+import { logActivity } from "./agent-feed";
+
+/**
+ * Website and 3D builds.
+ *
+ * Astra first: Rapport runs GPT Astra 6.3 through the Codex CLI on this PC, signed in with Hunter's ChatGPT plan
+ * (never an API key, so there is no per-call bill). If Codex is missing, not signed in with ChatGPT, or the run fails,
+ * the same brief goes to Claude (Sonnet), which writes a single index.html into the same folder.
+ */
+export const ASTRA_MODEL = process.env.ASTRA_MODEL ?? "gpt-6.3-astra";
+const RUN_LIMIT_MS = 45 * 60_000;
+const LOG_KEEP = 6000;
+const isWin = process.platform === "win32";
+
+/** Where builds go. Same folder the Claude threads already use on this PC. */
+export function buildsRoot(): string {
+  return readConfig().buildsRoot || path.join(os.homedir(), "Claude builds");
+}
+
+export function slugify(s: string) {
+  return (
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 50) || "build"
+  );
+}
+
+/** A fresh folder name like "2026-12-12-harbor-plumbing", with -2, -3… if it already exists. */
+export function newBuildFolder(title: string): string {
+  const day = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const base = path.join(buildsRoot(), `${day}-${slugify(title)}`);
+  let f = base;
+  for (let i = 2; fs.existsSync(f); i++) f = `${base}-${i}`;
+  return f;
+}
+
+/* ---------- Codex (Astra) ---------- */
+
+/** Environment for Codex: never pass an OpenAI key (ChatGPT login only), and drop Rapport's own Electron flags. */
+function codexEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  delete env.OPENAI_API_KEY;
+  delete env.CODEX_API_KEY;
+  delete env.ELECTRON_RUN_AS_NODE;
+  return env;
+}
+
+/** The codex command. On Windows npm installs a codex.cmd shim; look in the usual npm folder too, in case PATH misses it. */
+function codexCommand(): string {
+  if (isWin && process.env.APPDATA) {
+    const shim = path.join(process.env.APPDATA, "npm", "codex.cmd");
+    if (fs.existsSync(shim)) return shim;
+  }
+  return "codex";
+}
+
+/** Quotes one argument for cmd.exe (only needed on Windows, where .cmd shims must run through the shell). */
+function q(arg: string) {
+  if (!isWin) return arg;
+  return /[\s"&|<>^()]/.test(arg) ? `"${arg.replace(/"/g, '""')}"` : arg;
+}
+
+function runCodex(args: string[], opts: { cwd?: string; input?: string; timeoutMs: number; onOutput?: (chunk: string) => void; onSpawn?: (pid: number) => void }) {
+  return new Promise<{ code: number | null; out: string; notFound: boolean; timedOut: boolean }>((resolve) => {
+    const cmd = codexCommand();
+    const child = isWin
+      ? spawn(q(cmd), args.map(q), { cwd: opts.cwd, env: codexEnv(), shell: true, windowsHide: true })
+      : spawn(cmd, args, { cwd: opts.cwd, env: codexEnv() });
+    let out = "";
+    let timedOut = false;
+    let notFound = false;
+    const add = (d: Buffer) => {
+      const s = d.toString("utf8");
+      out = (out + s).slice(-LOG_KEEP * 4);
+      opts.onOutput?.(s);
+    };
+    child.stdout?.on("data", add);
+    child.stderr?.on("data", add);
+    if (child.pid) opts.onSpawn?.(child.pid);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree(child.pid);
+    }, opts.timeoutMs);
+    child.on("error", (e: NodeJS.ErrnoException) => {
+      if (e.code === "ENOENT") notFound = true;
+      out += `\n${e.message}`;
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      // cmd.exe reports a missing command as exit code 9009 / "is not recognized".
+      if (code === 9009 || /is not recognized as an internal or external command|command not found/i.test(out)) notFound = true;
+      resolve({ code, out, notFound, timedOut });
+    });
+    if (opts.input != null) {
+      child.stdin?.end(Buffer.from(opts.input, "utf8"));
+    } else child.stdin?.end();
+  });
+}
+
+function killTree(pid?: number) {
+  if (!pid) return;
+  if (isWin) execFile("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }, () => {});
+  else {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {}
+  }
+}
+
+export type AstraStatus = { ok: boolean; detail: string; at: number };
+
+/** Is Codex installed and signed in with ChatGPT? Never accepts an API-key login. */
+export async function checkAstra(): Promise<AstraStatus> {
+  const r = await runCodex(["login", "status"], { timeoutMs: 30_000 });
+  const text = r.out.trim();
+  let status: AstraStatus;
+  if (r.notFound) status = { ok: false, detail: "Codex isn't installed on this PC (or isn't on PATH).", at: Date.now() };
+  else if (/chatgpt/i.test(text) && /logged in/i.test(text) && !/not logged in/i.test(text)) status = { ok: true, detail: text.split("\n").pop() ?? text, at: Date.now() };
+  else if (/api key/i.test(text)) status = { ok: false, detail: "Codex is signed in with an API key. Rapport only uses your ChatGPT sign-in: run `codex logout` then `codex login`.", at: Date.now() };
+  else status = { ok: false, detail: text ? `Codex isn't signed in with ChatGPT: ${text.slice(0, 200)}` : "Codex isn't signed in. Run `codex login`.", at: Date.now() };
+  writeConfig({ astraStatus: status });
+  return status;
+}
+
+/* ---------- The job queue ---------- */
+
+const g = globalThis as unknown as { __buildQueue?: Promise<void>; __buildPids?: Map<number, number>; __buildCancelled?: Set<number> };
+const pids = (g.__buildPids ??= new Map());
+const cancelled = (g.__buildCancelled ??= new Set());
+
+async function setBuild(id: number, patch: Partial<typeof builds.$inferInsert>) {
+  await db.update(builds).set(patch).where(eq(builds.id, id));
+}
+
+/** Builds run one at a time in the background, like recordings. */
+export function enqueueBuild(id: number) {
+  const prev = g.__buildQueue ?? Promise.resolve();
+  g.__buildQueue = prev.then(() => runBuild(id)).catch((e) => console.error("build job failed", e));
+}
+
+/** After a restart, builds that were queued or mid-run start again (a half-done run starts over). */
+let resumed = false;
+export async function resumeBuilds() {
+  if (resumed) return;
+  resumed = true;
+  const open = await db.select({ id: builds.id }).from(builds).where(inArray(builds.status, ["queued", "running"])).orderBy(builds.id);
+  for (const b of open) {
+    await setBuild(b.id, { status: "queued", progress: "Restarting after Rapport was closed…" });
+    enqueueBuild(b.id);
+  }
+}
+
+export async function cancelBuild(id: number) {
+  cancelled.add(id);
+  killTree(pids.get(id));
+  const [b] = await db.select().from(builds).where(eq(builds.id, id));
+  if (b && (b.status === "queued" || b.status === "running")) await setBuild(id, { status: "cancelled", progress: null, finishedAt: new Date() });
+}
+
+export async function recentBuilds(limit = 50): Promise<Build[]> {
+  return db.select().from(builds).orderBy(desc(builds.createdAt), desc(builds.id)).limit(limit);
+}
+
+/** Rules every brief gets, whichever model builds it. */
+const HOUSE_RULES = `
+House rules (Mauro Web & AI):
+- Build only inside this folder. Main page is index.html; keep it self-contained (inline CSS/JS) except web fonts and well-known CDNs. Put any images you make in this folder.
+- Never invent facts: no fake reviews, stats, years in business, licenses or client names. Use only facts in the brief; leave honest placeholders otherwise.
+- Phone numbers are tap-to-call links. Mobile first, no sideways scroll at 360px, 44px tap targets, good contrast, alt text, prefers-reduced-motion respected.
+- One signature interactive or 3D element tied to the business, hand-built and light. Three type roles, one accent color, few sections that each do one job.
+- Do not publish or deploy anything. Do not use git.
+- When done, reply with a short summary: files made, what the signature element does, and anything the owner must supply.`;
+
+async function runBuild(id: number) {
+  const [b] = await db.select().from(builds).where(eq(builds.id, id));
+  if (!b || b.status === "cancelled" || cancelled.has(id)) return;
+  fs.mkdirSync(b.folder, { recursive: true });
+  fs.writeFileSync(path.join(b.folder, "brief.txt"), b.brief, "utf8");
+  await setBuild(id, { status: "running", startedAt: new Date(), error: null, progress: "Starting…", log: null, result: null });
+  await logActivity({ department: "Delivery", job: "Builder", text: `Started build: ${b.title}`, result: "Running", status: "info", link: `/builds#b${id}` });
+
+  let fallbackReason: string | null = null;
+  if (b.prefer === "claude") fallbackReason = "You picked Claude for this build.";
+  else {
+    const st = await checkAstra();
+    if (!st.ok) fallbackReason = st.detail;
+    else {
+      const r = await buildWithAstra(b);
+      if (cancelled.has(id)) return;
+      if (r.ok) return finish(b, "astra", r.result, null);
+      fallbackReason = r.error;
+    }
+  }
+  if (cancelled.has(id)) return;
+  if (!aiConfigured()) {
+    await setBuild(id, { status: "failed", progress: null, error: b.prefer === "claude" ? "There's no Anthropic key for Claude. Add one in Settings." : `Astra couldn't run (${fallbackReason}) and there's no Anthropic key for the Claude fallback.`, fallbackReason, finishedAt: new Date() });
+    await logActivity({ department: "Delivery", job: "Builder", text: `Build failed: ${b.title}`, result: "Failed", status: "problem", link: `/builds#b${id}` });
+    return;
+  }
+  await setBuild(id, { progress: `Astra not used (${fallbackReason}). Claude is building instead…`, fallbackReason });
+  try {
+    const result = await buildWithClaude(b);
+    if (cancelled.has(id)) return;
+    await finish(b, "claude", result, fallbackReason);
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    await setBuild(id, { status: "failed", progress: null, error, finishedAt: new Date() });
+    await logActivity({ department: "Delivery", job: "Builder", text: `Build failed: ${b.title}`, result: "Failed", status: "problem", link: `/builds#b${id}` });
+  }
+}
+
+async function finish(b: Build, engine: "astra" | "claude", result: string, fallbackReason: string | null) {
+  await setBuild(b.id, { status: "done", engine, result: result.slice(0, 20_000), progress: null, fallbackReason, finishedAt: new Date() });
+  await logActivity({
+    department: "Delivery",
+    job: engine === "astra" ? "Builder (Astra)" : "Builder (Claude)",
+    text: `Built ${b.title}. Ready for review.`,
+    result: "Done",
+    status: "done",
+    link: `/builds#b${b.id}`,
+  });
+}
+
+async function buildWithAstra(b: Build): Promise<{ ok: true; result: string } | { ok: false; error: string }> {
+  const resultFile = path.join(b.folder, "result.txt");
+  let tail = "";
+  let lastWrite = 0;
+  const started = Date.now();
+  const r = await runCodex(
+    ["exec", "-m", ASTRA_MODEL, "-c", `model_reasoning_effort=${b.effort}`, "--approve-for-me", "--skip-git-repo-check", "-C", b.folder, "-o", resultFile, "-"],
+    {
+      cwd: b.folder,
+      input: `${b.brief.trim()}\n${HOUSE_RULES}`,
+      timeoutMs: RUN_LIMIT_MS,
+      onSpawn: (pid) => pids.set(b.id, pid),
+      onOutput: (s) => {
+        tail = (tail + s).slice(-LOG_KEEP);
+        if (Date.now() - lastWrite > 4000) {
+          lastWrite = Date.now();
+          const mins = Math.round((Date.now() - started) / 60_000);
+          void setBuild(b.id, { progress: `Astra is building… ${mins} min`, log: tail });
+        }
+      },
+    },
+  );
+  pids.delete(b.id);
+  await setBuild(b.id, { log: (tail || r.out).slice(-LOG_KEEP) });
+  if (r.notFound) return { ok: false, error: "Codex isn't installed on this PC." };
+  if (r.timedOut) return { ok: false, error: `Astra ran longer than ${RUN_LIMIT_MS / 60_000} minutes and was stopped.` };
+  const result = fs.existsSync(resultFile) ? fs.readFileSync(resultFile, "utf8").trim() : "";
+  if (r.code !== 0) {
+    const why = /usage limit|rate limit|quota/i.test(r.out)
+      ? "Astra hit the ChatGPT plan's usage limit."
+      : /subscription|plan.*(expired|inactive)|upgrade/i.test(r.out)
+        ? "The ChatGPT plan looks inactive."
+        : `Codex stopped with code ${r.code}.`;
+    return { ok: false, error: why };
+  }
+  if (!fs.readdirSync(b.folder).some((f) => f.endsWith(".html"))) return { ok: false, error: "Astra finished without making an HTML page." };
+  return { ok: true, result: result || "Astra finished. No summary was written." };
+}
+
+async function buildWithClaude(b: Build): Promise<string> {
+  const system = `You are a senior web designer and front-end developer building a one-page website for a small business. Output ONLY the complete index.html document, starting with <!DOCTYPE html>. No commentary before or after.\n${HOUSE_RULES.replace("- When done, reply with a short summary: files made, what the signature element does, and anything the owner must supply.", "")}`;
+  const stream = anthropic().messages.stream({
+    model: BUILD_FALLBACK_MODEL,
+    max_tokens: 32000,
+    system,
+    messages: [{ role: "user", content: b.brief }],
+  });
+  let chars = 0;
+  let lastWrite = 0;
+  stream.on("text", (t) => {
+    chars += t.length;
+    if (Date.now() - lastWrite > 4000) {
+      lastWrite = Date.now();
+      void setBuild(b.id, { progress: `Claude is writing the page… ${Math.round(chars / 1000)} KB` });
+    }
+    if (cancelled.has(b.id)) stream.abort();
+  });
+  const msg = await stream.finalMessage();
+  const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("");
+  const html = text.slice(Math.max(0, text.search(/<!doctype html/i))).replace(/```\s*$/, "").trim();
+  if (!/<html/i.test(html)) throw new Error("Claude's answer didn't contain a web page.");
+  fs.writeFileSync(path.join(b.folder, "index.html"), html, "utf8");
+  const note = `Claude (${BUILD_FALLBACK_MODEL}) wrote index.html (${Math.round(html.length / 1000)} KB).${msg.stop_reason === "max_tokens" ? " It ran out of room, so the end of the page may be cut off." : ""}`;
+  fs.writeFileSync(path.join(b.folder, "result.txt"), note, "utf8");
+  return note;
+}
+
+/** Files in a build folder, for the page. */
+export function buildFiles(folder: string): { name: string; size: number }[] {
+  try {
+    return fs
+      .readdirSync(folder, { withFileTypes: true })
+      .filter((d) => d.isFile())
+      .map((d) => ({ name: d.name, size: fs.statSync(path.join(folder, d.name)).size }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch {
+    return [];
+  }
+}

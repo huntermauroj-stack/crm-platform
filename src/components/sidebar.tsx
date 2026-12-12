@@ -23,6 +23,7 @@ export const NAV: { href: string; label: string; icon: IconName; group?: string 
   { href: "/import", label: "Import", icon: "upload" },
   { href: "/clients", label: "Clients", icon: "target", group: "Deliver" },
   { href: "/delivery", label: "Delivery", icon: "list" },
+  { href: "/builds", label: "Builds", icon: "sparkles" },
   { href: "/sites", label: "Client sites", icon: "globe" },
   { href: "/automations", label: "Automations", icon: "bolt", group: "Run the business" },
   { href: "/billing", label: "Billing", icon: "dollar" },

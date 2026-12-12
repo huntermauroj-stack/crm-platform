@@ -14,5 +14,7 @@ export async function register() {
     startSequenceTimer();
     const { startAgentFeedTimer } = await import("./lib/agent-feed");
     startAgentFeedTimer();
+    const { resumeBuilds } = await import("./lib/builds");
+    await resumeBuilds().catch((e) => console.error("Could not resume builds", e));
   }
 }
