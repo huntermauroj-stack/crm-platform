@@ -15,6 +15,7 @@ export const HUBS: Hub[] = [
       { href: "/leads", label: "Lead Finder", icon: "search", hint: "Search Google Maps, add to a call list" },
       { href: "/lists", label: "Call lists", icon: "phone", hint: "Who to call today" },
       { href: "/sequences", label: "Sequences", icon: "send", hint: "Start calling, email steps" },
+      { href: "/texts", label: "Texts", icon: "send", hint: "Old-network texts to send by hand" },
       { href: "/emails", label: "Emails", icon: "mail", hint: "Sent, replies, templates, campaigns" },
       { href: "/scorecards", label: "Scorecard", icon: "chart", hint: "Google + AI visibility check" },
     ],
