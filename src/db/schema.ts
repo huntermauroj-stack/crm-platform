@@ -686,3 +686,21 @@ export const builds = sqliteTable(
 );
 
 export type Build = typeof builds.$inferSelect;
+
+/** Typed conversation between Hunter and the Chief of staff (Duet) in Rapport. */
+export const chiefMessages = sqliteTable(
+  "chief_messages",
+  {
+    id: id(),
+    role: text("role").$type<"user" | "assistant">().notNull(),
+    text: text("text").notNull(),
+    /** JSON: [{ to, task, ref, ok, error? }] for work the chief of staff handed off in this turn. */
+    delegations: text("delegations"),
+    /** Page Hunter was on when he wrote the message. */
+    page: text("page"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("chief_messages_when_idx").on(t.createdAt)],
+);
+
+export type ChiefMessage = typeof chiefMessages.$inferSelect;

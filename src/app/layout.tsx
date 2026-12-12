@@ -8,6 +8,7 @@ import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import { Sidebar } from "@/components/sidebar";
 import { MobileNav } from "@/components/mobile-nav";
+import { ChiefPanel } from "@/components/os/chief-panel";
 import { SpaceBackground } from "@/components/os/space-background";
 import { APP_NAME, dueTaskCount } from "@/lib/queries";
 import { waitingApprovalCount } from "@/lib/agent-feed";
@@ -41,6 +42,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <SpaceBackground />
         <Sidebar dueCount={due} needsOk={needsOk} appName={APP_NAME} version={version} update={update} />
         <MobileNav dueCount={due} needsOk={needsOk} version={version} />
+        <ChiefPanel />
         <main className="min-w-0 flex-1 px-4 pb-28 pt-5 md:px-8 md:py-7">{children}</main>
       </body>
     </html>
