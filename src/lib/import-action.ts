@@ -70,11 +70,8 @@ export async function importContacts(
       }
     }
 
-    const statusRaw = r.status?.toLowerCase().replace(/\s+/g, "_") as ContactStatus | undefined;
-    const status = statusRaw && CONTACT_STATUSES.includes(statusRaw) ? statusRaw : (opts.defaultStatus ?? "prospect");
-
     const values = {
-      firstName: first ?? r.email?.split("@")[0] ?? "Unknown",
+      firstName: first,
       lastName: last,
       title: r.title ?? null,
       email: r.email ?? null,
@@ -85,11 +82,7 @@ export async function importContacts(
       tags: r.tags ?? null,
       notes: r.notes ?? null,
       companyId,
-      status,
-      source: opts.source ?? "CSV import",
-      leadScore: 0,
     };
-    values.leadScore = leadScore(values);
 
     const dupeConds = [];
     if (values.email) dupeConds.push(eq(contacts.email, values.email));
@@ -104,15 +97,29 @@ export async function importContacts(
 
     if (existing[0]) {
       if (opts.updateExisting) {
-        const patch = Object.fromEntries(Object.entries(values).filter(([k, v]) => v != null && k !== "status" && k !== "source"));
-        await db.update(contacts).set({ ...patch, updatedAt: new Date() }).where(eq(contacts.id, existing[0].id));
+        const patch = Object.fromEntries(Object.entries(values).filter(([, v]) => v != null));
+        const match = eq(contacts.id, existing[0].id);
+        const [current] = await db
+          .select({ firstName: contacts.firstName, notes: contacts.notes, tags: contacts.tags })
+          .from(contacts)
+          .where(match);
+        const score = leadScore({ ...current, ...patch });
+        await db.update(contacts).set({ ...patch, leadScore: score, updatedAt: new Date() }).where(match);
         result.updated++;
       } else result.skipped++;
       ids.push(existing[0].id);
       continue;
     }
 
-    const [c] = await db.insert(contacts).values(values).returning({ id: contacts.id });
+    const statusRaw = r.status?.toLowerCase().replace(/\s+/g, "_") as ContactStatus | undefined;
+    const status = statusRaw && CONTACT_STATUSES.includes(statusRaw) ? statusRaw : (opts.defaultStatus ?? "prospect");
+    const contact = {
+      ...values,
+      firstName: first ?? r.email?.split("@")[0] ?? "Unknown",
+      status,
+      source: opts.source ?? "CSV import",
+    };
+    const [c] = await db.insert(contacts).values({ ...contact, leadScore: leadScore(contact) }).returning({ id: contacts.id });
     for (const p of [values.phone, values.mobile]) {
       const k = phoneKey(p);
       if (k && !byPhone.has(k)) byPhone.set(k, c.id);
