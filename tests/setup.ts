@@ -36,5 +36,9 @@ before(async () => {
 
 after(() => {
   client?.close();
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  } catch {
+    // Windows can keep crm.db locked for a moment after close; the OS temp folder is cleaned up later.
+  }
 });
