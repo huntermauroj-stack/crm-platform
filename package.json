@@ -9,6 +9,7 @@
     "start": "next start -H 127.0.0.1 -p 3000",
     "app": "next build && next start -H 127.0.0.1 -p 3000",
     "lint": "eslint",
+    "test": "node --import tsx --test \"tests/*.test.ts\"",
     "typecheck": "next typegen && tsc --noEmit",
     "db:migrate": "tsx scripts/migrate.mts",
     "db:generate": "drizzle-kit generate",
