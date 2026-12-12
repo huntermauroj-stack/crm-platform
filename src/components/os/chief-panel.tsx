@@ -87,8 +87,8 @@ export function ChiefPanel() {
           <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3 text-sm">
             {rows.length === 0 && !pending && (
               <div className="space-y-2 text-zinc-400">
-                <p>Ask what needs your OK, how today is going, or tell me what to get done. I'll hand it to the right department.</p>
-                <p className="text-xs text-zinc-500">Try: "Have Lead Finder pull 20 no-website roofers around Gastonia."</p>
+                <p>Ask what needs your OK, how today is going, or tell me what to get done. I&apos;ll hand it to the right department.</p>
+                <p className="text-xs text-zinc-500">Try: &ldquo;Have Lead Finder pull 20 no-website roofers around Gastonia.&rdquo;</p>
               </div>
             )}
             {rows.map((m) => (
