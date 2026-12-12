@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, inArray, isNull, max, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, max, ne, or, sql } from "drizzle-orm";
 import { queueOpportunityRefresh } from "./ideas";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -163,7 +163,14 @@ export async function updateCompany(id: number, fd: FormData) {
 }
 
 export async function deleteCompany(id: number) {
-  await db.delete(companies).where(eq(companies.id, id));
+  await db.transaction(async (tx) => {
+    // Keep contact history out of the company's delete cascade.
+    await tx
+      .update(activities)
+      .set({ companyId: null })
+      .where(and(eq(activities.companyId, id), isNotNull(activities.contactId)));
+    await tx.delete(companies).where(eq(companies.id, id));
+  });
   refresh();
   redirect("/companies");
 }
