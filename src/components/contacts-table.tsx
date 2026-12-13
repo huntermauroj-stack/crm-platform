@@ -138,7 +138,7 @@ export function ContactsTable({ rows, lists }: { rows: Row[]; lists: { id: numbe
                   </span>
                 </span>
               </Link>
-              {phone && (
+              {phone && r.status !== "do_not_contact" && (
                 <a href={telHref(phone)} aria-label={`Call ${fullName(r)}`} className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/30">
                   <Icon name="phone" className="size-4" />
                 </a>
@@ -196,12 +196,12 @@ export function ContactsTable({ rows, lists }: { rows: Row[]; lists: { id: numbe
                     )}
                   </td>
                   <td className="px-2 py-2 tabular-nums">
-                    {phone ? (
+                    {phone && r.status !== "do_not_contact" ? (
                       <a href={telHref(phone)} className="text-zinc-300 hover:text-accent-300">
                         {phone}
                       </a>
                     ) : (
-                      <span className="text-zinc-600">—</span>
+                      phone || <span className="text-zinc-600">—</span>
                     )}
                   </td>
                   <td className="px-2 py-2">

@@ -1,5 +1,7 @@
 import type { CallOutcome, ContactStatus, DealStage, ActivityType, ProblemStatus, Solvability } from "@/db/schema";
 
+export const DO_NOT_CONTACT_ERROR = 'Email blocked because this contact is marked "Do not contact".';
+
 export const STATUS_LABELS: Record<ContactStatus, string> = {
   prospect: "Prospect",
   lead: "Lead",

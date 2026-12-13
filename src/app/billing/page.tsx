@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { contacts, payments, PLANS, subscriptions } from "@/db/schema";
 import { currentMrr, paidBySubscription } from "@/lib/billing";
@@ -20,7 +20,9 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 export default async function BillingPage() {
-  const [subs, mrr, paid, people, recent] = await Promise.all([
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const [subs, mrr, paid, people, recent, [{ collected }]] = await Promise.all([
     db
       .select({
         s: subscriptions,
@@ -44,13 +46,14 @@ export default async function BillingPage() {
       .leftJoin(subscriptions, eq(subscriptions.id, payments.subscriptionId))
       .orderBy(desc(payments.paidAt))
       .limit(15),
+    db
+      .select({ collected: sql<number>`coalesce(sum(${payments.amount}), 0)` })
+      .from(payments)
+      .where(gte(payments.paidAt, monthStart)),
   ]);
-  const now = new Date();
   const lateCutoff = addDays(now, -LATE_AFTER_DAYS);
   const active = subs.filter((x) => x.s.status === "active");
   const overdue = active.filter((x) => x.s.nextDueAt && x.s.nextDueAt < now);
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const collected = recent.filter((r) => r.p.paidAt >= monthStart).reduce((a, r) => a + r.p.amount, 0);
 
   return (
     <div className="mx-auto max-w-6xl">

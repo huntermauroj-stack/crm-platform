@@ -5,6 +5,7 @@ import { activities, contacts, deals, DEAL_STAGES, lists, listMembers, recording
 import { TaskRow } from "@/components/task-row";
 import { Arrow, DeptDot, LiveDot, Panel, PillLink } from "@/components/os/bits";
 import { dueTasks } from "@/lib/task-queries";
+import { callableContact, remainingCalls } from "@/lib/call-list-queries";
 import { endOfToday, money, startOfToday } from "@/lib/format";
 import { readConfig } from "@/lib/config";
 import { currentMrr } from "@/lib/billing";
@@ -48,10 +49,11 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
       .select({
         id: lists.id,
         name: lists.name,
-        remaining: sql<number>`sum(case when ${listMembers.done} = 0 then 1 else 0 end)`,
+        remaining: remainingCalls,
       })
       .from(lists)
       .leftJoin(listMembers, eq(listMembers.listId, lists.id))
+      .leftJoin(contacts, callableContact)
       .groupBy(lists.id)
       .orderBy(desc(lists.createdAt))
       .limit(6),
