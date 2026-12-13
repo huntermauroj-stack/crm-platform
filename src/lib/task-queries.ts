@@ -17,6 +17,7 @@ const sel = {
   contactLast: contacts.lastName,
   contactPhone: contacts.phone,
   contactMobile: contacts.mobile,
+  contactStatus: contacts.status,
 };
 
 async function run(where: SQL | undefined, order: "asc" | "desc" = "asc", limit = 200): Promise<TaskWithContact[]> {
@@ -30,7 +31,7 @@ async function run(where: SQL | undefined, order: "asc" | "desc" = "asc", limit 
   return rows.map((r) => ({
     ...r,
     contactName: r.contactFirst ? [r.contactFirst, r.contactLast].filter(Boolean).join(" ") : null,
-    contactPhone: r.contactMobile ?? r.contactPhone,
+    contactPhone: r.contactStatus === "do_not_contact" ? null : r.contactMobile ?? r.contactPhone,
   }));
 }
 

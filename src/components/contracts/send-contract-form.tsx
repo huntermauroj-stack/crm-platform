@@ -55,8 +55,9 @@ export function SendContractForm({
             onClick={() =>
               start(async () => {
                 try {
-                  await sendContract(id, { to, subject, message });
-                  setOk(true);
+                  const result = await sendContract(id, { to, subject, message });
+                  if (result?.error) setErr(result.error);
+                  setOk(!result?.error);
                   setConfirm(false);
                 } catch (e) {
                   setErr(e instanceof Error ? e.message : "Could not send");

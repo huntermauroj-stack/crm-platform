@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { listMembers, lists } from "@/db/schema";
+import { contacts, listMembers, lists } from "@/db/schema";
 import { createList } from "@/lib/actions";
+import { callableContact, remainingCalls } from "@/lib/call-list-queries";
 import { Button, Card, Empty, Field, Input, LinkButton, PageHeader, Textarea } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { date } from "@/lib/format";
@@ -17,12 +18,14 @@ export default async function ListsPage() {
       description: lists.description,
       createdAt: lists.createdAt,
       total: sql<number>`count(${listMembers.contactId})`,
-      remaining: sql<number>`coalesce(sum(case when ${listMembers.done} = 0 then 1 else 0 end),0)`,
+      callable: sql<number>`count(${contacts.id})`,
+      remaining: remainingCalls,
       attempted: sql<number>`coalesce(sum(case when ${listMembers.attempts} > 0 then 1 else 0 end),0)`,
       meetings: sql<number>`coalesce(sum(case when ${listMembers.lastOutcome} = 'meeting_booked' then 1 else 0 end),0)`,
     })
     .from(lists)
     .leftJoin(listMembers, eq(listMembers.listId, lists.id))
+    .leftJoin(contacts, callableContact)
     .groupBy(lists.id)
     .orderBy(desc(lists.createdAt));
 
@@ -33,7 +36,7 @@ export default async function ListsPage() {
         <div className="space-y-3 lg:col-span-2">
           {rows.length ? (
             rows.map((l) => {
-              const pct = l.total ? Math.round(((l.total - l.remaining) / l.total) * 100) : 0;
+              const pct = l.callable ? Math.round(((l.callable - l.remaining) / l.callable) * 100) : 0;
               return (
                 <Card key={l.id} className="p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
