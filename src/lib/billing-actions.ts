@@ -48,25 +48,29 @@ export async function saveSubscription(id: number | null, fd: FormData) {
 
 /** Records a payment and moves the next due date forward a month (or marks a one-time plan paid). */
 export async function markPaid(id: number, withLateFee = false) {
-  const s = await db.query.subscriptions.findFirst({ where: eq(subscriptions.id, id) });
-  if (!s) return;
-  await db.insert(payments).values({ subscriptionId: id, amount: s.amount, kind: "payment" });
-  if (withLateFee) await db.insert(payments).values({ subscriptionId: id, amount: LATE_FEE, kind: "late_fee", note: "Late fee (10+ days)" });
-  const patch: Partial<typeof subscriptions.$inferInsert> = { updatedAt: new Date() };
-  if (s.interval === "one_time") {
-    patch.status = "paid_off";
-    patch.nextDueAt = null;
-  } else {
-    patch.nextDueAt = addMonth(s.nextDueAt ?? new Date());
-    const [{ paid }] = await db
-      .select({ paid: sql<number>`coalesce(sum(${payments.amount}),0)` })
-      .from(payments)
-      .where(and(eq(payments.subscriptionId, id), eq(payments.kind, "payment")));
-    if (paid >= BUYOUT && !s.notes?.includes("Buyout reached"))
-      patch.notes = [s.notes, `Buyout reached ${new Date().toLocaleDateString()}: the site is theirs if they cancel.`].filter(Boolean).join("\n");
-  }
-  await db.update(subscriptions).set(patch).where(eq(subscriptions.id, id));
-  await logChange({ entity: "invoice", entityId: id, label: s.name, field: "payment", after: `$${s.amount}${withLateFee ? ` + $${LATE_FEE} late fee` : ""}` });
+  const subscription = await db.transaction(async (tx) => {
+    const s = await tx.query.subscriptions.findFirst({ where: eq(subscriptions.id, id) });
+    if (!s) return;
+    await tx.insert(payments).values({ subscriptionId: id, amount: s.amount, kind: "payment" });
+    if (withLateFee) await tx.insert(payments).values({ subscriptionId: id, amount: LATE_FEE, kind: "late_fee", note: "Late fee (10+ days)" });
+    const patch: Partial<typeof subscriptions.$inferInsert> = { updatedAt: new Date() };
+    if (s.interval === "one_time") {
+      patch.status = "paid_off";
+      patch.nextDueAt = null;
+    } else {
+      patch.nextDueAt = addMonth(s.nextDueAt ?? new Date());
+      const [{ paid }] = await tx
+        .select({ paid: sql<number>`coalesce(sum(${payments.amount}),0)` })
+        .from(payments)
+        .where(and(eq(payments.subscriptionId, id), eq(payments.kind, "payment")));
+      if (paid >= BUYOUT && !s.notes?.includes("Buyout reached"))
+        patch.notes = [s.notes, `Buyout reached ${new Date().toLocaleDateString()}: the site is theirs if they cancel.`].filter(Boolean).join("\n");
+    }
+    await tx.update(subscriptions).set(patch).where(eq(subscriptions.id, id));
+    return s;
+  });
+  if (!subscription) return;
+  await logChange({ entity: "invoice", entityId: id, label: subscription.name, field: "payment", after: `$${subscription.amount}${withLateFee ? ` + $${LATE_FEE} late fee` : ""}` });
   refresh();
 }
 
