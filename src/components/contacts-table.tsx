@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
-import { addContactsToList, setContactStatus } from "@/lib/actions";
+import { addContactsToList, setContactsStatus } from "@/lib/actions";
 import { CONTACT_STATUSES, type ContactStatus } from "@/lib/constants";
 import { STATUS_COLORS, STATUS_LABELS } from "@/lib/labels";
 import { fullName, initials, isPast, relative, telHref } from "@/lib/format";
@@ -98,7 +98,7 @@ export function ContactsTable({ rows, lists }: { rows: Row[]; lists: { id: numbe
               e.target.value = "";
               if (!s) return;
               start(async () => {
-                for (const id of selected) await setContactStatus(id, s);
+                await setContactsStatus([...selected], s);
                 setMsg(`Updated ${selected.size} contacts`);
                 setSelected(new Set());
               });
