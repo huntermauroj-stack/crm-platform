@@ -155,10 +155,10 @@ let running: Promise<void> | null = null;
  */
 export function syncAgentFeed(): Promise<void> {
   if (running) return running;
+  const cfg = readConfig();
+  const url = cfg.agentFeedUrl?.trim();
+  if (!url) return Promise.resolve();
   running = (async () => {
-    const cfg = readConfig();
-    const url = cfg.agentFeedUrl?.trim();
-    if (!url) return;
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (cfg.agentFeedToken) headers["X-Rapport-Token"] = cfg.agentFeedToken;
     let gotA = 0;
@@ -229,10 +229,10 @@ export function syncAgentFeed(): Promise<void> {
       writeConfig({
         agentFeedLastSync: { at: Date.now(), activity: gotA, approvals: gotP, error: e instanceof Error ? e.message : String(e) },
       });
-    } finally {
-      running = null;
     }
-  })();
+  })().finally(() => {
+    running = null;
+  });
   return running;
 }
 

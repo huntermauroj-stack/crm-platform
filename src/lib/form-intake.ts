@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { activities, companies, contacts, tasks } from "@/db/schema";
 import { fireAutomations } from "./automations";
 import { logChange } from "./change-log";
-import { gfetch } from "./google";
+import { gfetch, googleItems } from "./google";
 import { phoneKey } from "./phone";
 
 export type FormLead = { name?: string; business?: string; phone?: string; email?: string; trade?: string; website?: string; message?: string; page?: string };
@@ -40,15 +40,8 @@ export function parseFormSubmitHtml(html: string): FormLead {
  * matches), plus a "call back" task due today. Returns the contact id, or null if it was a duplicate.
  */
 export async function ingestFormLead(lead: FormLead, externalId: string, at = new Date()) {
-  const dupe = await db.query.activities.findFirst({ where: eq(activities.externalId, externalId) });
-  if (dupe) return null;
   const email = lead.email?.toLowerCase().trim() || null;
   const pk = phoneKey(lead.phone);
-  let contact = email ? await db.query.contacts.findFirst({ where: sql`lower(${contacts.email}) = ${email}` }) : undefined;
-  if (!contact && pk) {
-    const all = await db.select().from(contacts).where(sql`${contacts.phone} is not null`);
-    contact = all.find((c) => phoneKey(c.phone) === pk);
-  }
   const details = [
     lead.trade && `Trade: ${lead.trade}`,
     lead.website && `Current website: ${lead.website}`,
@@ -57,36 +50,52 @@ export async function ingestFormLead(lead: FormLead, externalId: string, at = ne
   ]
     .filter(Boolean)
     .join("\n");
-  let created = false;
-  if (!contact) {
-    let companyId: number | null = null;
-    if (lead.business) {
-      const co = await db.query.companies.findFirst({ where: sql`lower(${companies.name}) = ${lead.business.toLowerCase()}` });
-      companyId = co?.id ?? (await db.insert(companies).values({ name: lead.business, industry: lead.trade ?? null, domain: lead.website ?? null }).returning({ id: companies.id }))[0].id;
+  const result = await db.transaction(async (tx) => {
+    const dupe = await tx.query.activities.findFirst({ where: eq(activities.externalId, externalId) });
+    if (dupe) return null;
+    let contact = email
+      ? await tx.query.contacts.findFirst({ columns: { id: true, companyId: true }, where: sql`lower(${contacts.email}) = ${email}` })
+      : undefined;
+    if (!contact && pk) {
+      const all = await tx
+        .select({ id: contacts.id, companyId: contacts.companyId, phone: contacts.phone, mobile: contacts.mobile })
+        .from(contacts)
+        .where(sql`${contacts.phone} is not null or ${contacts.mobile} is not null`);
+      contact = all.find((c) => phoneKey(c.phone) === pk || phoneKey(c.mobile) === pk);
     }
-    const [first, ...rest] = (lead.name || lead.business || "Website lead").split(/\s+/);
-    [contact] = await db
-      .insert(contacts)
-      .values({ firstName: first, lastName: rest.join(" ") || null, email, phone: lead.phone ?? null, companyId, status: "lead", source: "Website form", tags: "website-form", notes: details || null })
-      .returning();
-    created = true;
-  }
-  await db.insert(activities).values({
-    type: "note",
-    contactId: contact.id,
-    companyId: contact.companyId,
-    subject: "Website form: free preview request",
-    body: details || null,
-    occurredAt: at,
-    externalId,
+    const created = !contact;
+    if (!contact) {
+      let companyId: number | null = null;
+      if (lead.business) {
+        const co = await tx.query.companies.findFirst({ where: sql`lower(${companies.name}) = ${lead.business.toLowerCase()}` });
+        companyId = co?.id ?? (await tx.insert(companies).values({ name: lead.business, industry: lead.trade ?? null, domain: lead.website ?? null }).returning({ id: companies.id }))[0].id;
+      }
+      const [first, ...rest] = (lead.name || lead.business || "Website lead").split(/\s+/);
+      [contact] = await tx
+        .insert(contacts)
+        .values({ firstName: first, lastName: rest.join(" ") || null, email, phone: lead.phone ?? null, companyId, status: "lead", source: "Website form", tags: "website-form", notes: details || null })
+        .returning({ id: contacts.id, companyId: contacts.companyId });
+    }
+    await tx.insert(activities).values({
+      type: "note",
+      contactId: contact.id,
+      companyId: contact.companyId,
+      subject: "Website form: free preview request",
+      body: details || null,
+      occurredAt: at,
+      externalId,
+    });
+    const due = new Date();
+    due.setHours(due.getHours() + 1, 0, 0, 0);
+    await tx.insert(tasks).values({ title: `Call back website lead: ${lead.business ?? lead.name ?? "new lead"}`, type: "call", contactId: contact.id, dueAt: due, notes: details || null });
+    await tx.update(contacts).set({ nextFollowUpAt: due }).where(eq(contacts.id, contact.id));
+    return { contactId: contact.id, created };
   });
-  const due = new Date();
-  due.setHours(due.getHours() + 1, 0, 0, 0);
-  await db.insert(tasks).values({ title: `Call back website lead: ${lead.business ?? lead.name ?? "new lead"}`, type: "call", contactId: contact.id, dueAt: due, notes: details || null });
-  await db.update(contacts).set({ nextFollowUpAt: due }).where(eq(contacts.id, contact.id));
-  await logChange({ actor: "form", actorName: "Website form", entity: "contact", entityId: contact.id, label: lead.business ?? lead.name ?? null, field: created ? "created" : "form submitted again" });
-  if (created) await fireAutomations({ trigger: "contact_created", contactId: contact.id });
-  return contact.id;
+  if (!result) return null;
+  const { contactId, created } = result;
+  await logChange({ actor: "form", actorName: "Website form", entity: "contact", entityId: contactId, label: lead.business ?? lead.name ?? null, field: created ? "created" : "form submitted again" });
+  if (created) await fireAutomations({ trigger: "contact_created", contactId });
+  return contactId;
 }
 
 type Part = { mimeType?: string; body?: { data?: string }; parts?: Part[] };
@@ -102,11 +111,10 @@ function htmlOf(p: Part | undefined): string | null {
 }
 
 /** Pulls FormSubmit notification emails from Gmail into Rapport as leads. Test submissions are skipped. */
-export async function syncFormSubmissions(sinceDays: number) {
+export async function syncFormSubmissions(sinceDays: number, cursor: { pageToken?: string; added: number } = { added: 0 }) {
   const q = `from:submissions@formsubmit.co -subject:(activate OR confirm) newer_than:${sinceDays}d`;
-  const list = await gfetch<{ messages?: { id: string }[] }>(`https://gmail.googleapis.com/gmail/v1/users/me/messages?${new URLSearchParams({ q, maxResults: "50" })}`);
-  let added = 0;
-  for (const { id } of list.messages ?? []) {
+  const url = `https://gmail.googleapis.com/gmail/v1/users/me/messages?${new URLSearchParams({ q, maxResults: "50" })}`;
+  for await (const { id } of googleItems<{ id: string }>(url, "messages", cursor)) {
     const ext = `form:${id}`;
     if (await db.query.activities.findFirst({ where: eq(activities.externalId, ext) })) continue;
     const m = await gfetch<{ internalDate?: string; payload?: Part & { headers?: { name: string; value: string }[] } }>(
@@ -118,7 +126,7 @@ export async function syncFormSubmissions(sinceDays: number) {
     const lead = parseFormSubmitHtml(html);
     if (/system test|\bTEST\b/.test(subject) || /^TEST\b/.test(lead.business ?? "") || /ignore/i.test(lead.message ?? "")) continue;
     if (!lead.email && !lead.phone) continue;
-    if (await ingestFormLead(lead, ext, new Date(Number(m.internalDate ?? Date.now())))) added++;
+    if (await ingestFormLead(lead, ext, new Date(Number(m.internalDate ?? Date.now())))) cursor.added++;
   }
-  return added;
+  return cursor.added;
 }

@@ -13,6 +13,7 @@ import { CONTRACT_FIELDS, fieldLabel, missingFields, parseFields, PLAN_CONTRACT_
 import { DEFAULT_CONTRACT_TEXT } from "./contract-template-text";
 import { finalizeSigned } from "./contract-sign";
 import { fullName } from "./format";
+import { DO_NOT_CONTACT_ERROR } from "./labels";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -99,6 +100,8 @@ export async function sendContract(id: number, input: { to: string; subject: str
   if (!c) throw new Error("Contract not found");
   const to = input.to.trim();
   if (!EMAIL_RE.test(to)) throw new Error("Enter a valid email address.");
+  const contact = c.contactId ? await db.query.contacts.findFirst({ where: eq(contacts.id, c.contactId) }) : null;
+  if (contact?.status === "do_not_contact") return { error: DO_NOT_CONTACT_ERROR };
   const missing = missingFields(c.body, parseFields(c.fields));
   if (missing.length) throw new Error(`Fill in first: ${missing.map(fieldLabel).join(", ")}.`);
   const now = new Date();
@@ -114,7 +117,6 @@ export async function sendContract(id: number, input: { to: string; subject: str
   });
   await db.update(contracts).set({ status: "sent", signMethod: "gmail", sentAt: now, sentTo: to, gmailThreadId: sent.threadId, updatedAt: now }).where(eq(contracts.id, id));
   if (c.contactId) {
-    const contact = await db.query.contacts.findFirst({ where: eq(contacts.id, c.contactId) });
     await db
       .insert(activities)
       .values({

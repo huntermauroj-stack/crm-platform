@@ -485,14 +485,15 @@ export async function deleteList(id: number) {
 
 export async function addContactsToList(listId: number, contactIds: number[]) {
   if (!contactIds.length) return 0;
+  const uniqueIds = [...new Set(contactIds)];
   const [{ m }] = await db.select({ m: max(listMembers.position) }).from(listMembers).where(eq(listMembers.listId, listId));
   let pos = (m ?? 0) + 1;
   const existing = await db
     .select({ id: listMembers.contactId })
     .from(listMembers)
-    .where(and(eq(listMembers.listId, listId), inArray(listMembers.contactId, contactIds)));
+    .where(and(eq(listMembers.listId, listId), inArray(listMembers.contactId, uniqueIds)));
   const have = new Set(existing.map((e) => e.id));
-  const toAdd = contactIds.filter((id) => !have.has(id));
+  const toAdd = uniqueIds.filter((id) => !have.has(id));
   if (toAdd.length) {
     await db.insert(listMembers).values(toAdd.map((contactId) => ({ listId, contactId, position: pos++ })));
   }

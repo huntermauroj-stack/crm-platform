@@ -16,5 +16,7 @@ export async function register() {
     startAgentFeedTimer();
     const { resumeBuilds } = await import("./lib/builds");
     await resumeBuilds().catch((e) => console.error("Could not resume builds", e));
+    const { resumeRecordings } = await import("./lib/recording-jobs");
+    await resumeRecordings().catch((e) => console.error("Could not resume recordings", e));
   }
 }
