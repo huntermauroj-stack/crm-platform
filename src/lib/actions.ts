@@ -276,10 +276,13 @@ const STATUS_RANK: Record<ContactStatus, number> = {
   client: 3,
 };
 
+function canBumpStatus(current: ContactStatus, target: ContactStatus) {
+  return current !== "do_not_contact" && STATUS_RANK[target] > STATUS_RANK[current];
+}
+
 async function bumpStatus(contactId: number, target: ContactStatus) {
   const c = await db.query.contacts.findFirst({ where: eq(contacts.id, contactId) });
-  if (!c || c.status === "do_not_contact") return;
-  if (STATUS_RANK[target] > STATUS_RANK[c.status]) {
+  if (c && canBumpStatus(c.status, target)) {
     await db.update(contacts).set({ status: target, updatedAt: new Date() }).where(eq(contacts.id, contactId));
     await statusChanged(contactId, fullName(c), c.status, target);
   }
@@ -305,11 +308,23 @@ export type LogCallInput = {
 export async function logCall(input: LogCallInput) {
   const { contactId, outcome } = input;
   if (!CALL_OUTCOMES.includes(outcome)) throw new Error("Invalid outcome");
-  const contact = await db.query.contacts.findFirst({ where: eq(contacts.id, contactId) });
+  const { activityId, contact, status, stageChange } = await db.transaction((tx) => writeCall(tx, input));
+
+  if (input.notes?.trim()) queueOpportunityRefresh();
+  if (status) await statusChanged(contactId, fullName(contact), contact.status, status);
+  if (stageChange) await stageChanged(...stageChange);
+  await fireAutomations({ trigger: "call_logged", value: outcome, contactId });
+  refresh();
+  return { activityId };
+}
+
+async function writeCall(tx: Pick<typeof db, "query" | "insert" | "update">, input: LogCallInput) {
+  const { contactId, outcome } = input;
+  const contact = await tx.query.contacts.findFirst({ where: eq(contacts.id, contactId) });
   if (!contact) throw new Error("Contact not found");
   const now = new Date();
 
-  const [activity] = await db
+  const [activity] = await tx
     .insert(activities)
     .values({
       type: "call",
@@ -322,11 +337,9 @@ export async function logCall(input: LogCallInput) {
       occurredAt: now,
     })
     .returning({ id: activities.id });
-  // Claude reads the notes in the background for Opportunities.
-  if (input.notes?.trim()) queueOpportunityRefresh();
 
   // Close any open call tasks for this contact — this call handles them.
-  await db
+  await tx
     .update(tasks)
     .set({ completedAt: now })
     .where(and(eq(tasks.contactId, contactId), eq(tasks.type, "call"), isNull(tasks.completedAt)));
@@ -343,7 +356,7 @@ export async function logCall(input: LogCallInput) {
   }
 
   if (followUp) {
-    await db.insert(tasks).values({
+    await tx.insert(tasks).values({
       title: `Follow up with ${fullName(contact)} (${OUTCOME_LABELS[outcome].toLowerCase()})`,
       type: "call",
       contactId,
@@ -357,46 +370,49 @@ export async function logCall(input: LogCallInput) {
     updatedAt: now,
   };
   if (outcome === "wrong_number") updates.notes = [contact.notes, `Wrong number: ${contact.phone ?? ""}`].filter(Boolean).join("\n");
-  await db.update(contacts).set(updates).where(eq(contacts.id, contactId));
+  let target: ContactStatus | undefined;
+  if (outcome === "connected" || outcome === "call_back") target = "lead";
+  if (outcome === "meeting_booked") target = "opportunity";
+  if (target && canBumpStatus(contact.status, target)) updates.status = target;
+  await tx.update(contacts).set(updates).where(eq(contacts.id, contactId));
 
-  if (outcome === "connected" || outcome === "call_back") await bumpStatus(contactId, "lead");
+  let stageChange: Parameters<typeof stageChanged> | undefined;
   if (outcome === "meeting_booked") {
-    await bumpStatus(contactId, "opportunity");
-    const open = await db.query.deals.findFirst({
+    const open = await tx.query.deals.findFirst({
       where: and(eq(deals.contactId, contactId), sql`${deals.stage} not in ('won','lost')`),
     });
     if (open) {
       if (["new_lead", "contacted"].includes(open.stage)) {
-        await db.update(deals).set({ stage: "discovery", updatedAt: now }).where(eq(deals.id, open.id));
-        await stageChanged(open, open.stage, "discovery");
+        await tx.update(deals).set({ stage: "discovery", updatedAt: now }).where(eq(deals.id, open.id));
+        stageChange = [open, open.stage, "discovery"];
       }
     } else {
       let name = fullName(contact);
       if (contact.companyId) {
-        const co = await db.query.companies.findFirst({ where: eq(companies.id, contact.companyId) });
+        const co = await tx.query.companies.findFirst({ where: eq(companies.id, contact.companyId) });
         if (co) name = co.name;
       }
-      const [nd] = await db
+      const [nd] = await tx
         .insert(deals)
         .values({ name, contactId, companyId: contact.companyId, stage: "discovery" })
         .returning({ id: deals.id, name: deals.name, contactId: deals.contactId });
-      await stageChanged(nd, null, "discovery");
+      stageChange = [nd, null, "discovery"];
     }
   }
   if (outcome === "not_interested") {
-    const open = await db.query.deals.findFirst({
+    const open = await tx.query.deals.findFirst({
       where: and(eq(deals.contactId, contactId), sql`${deals.stage} in ('new_lead','contacted')`),
     });
     if (open) {
-      await db.update(deals).set({ stage: "lost", updatedAt: now }).where(eq(deals.id, open.id));
-      await stageChanged(open, open.stage, "lost");
+      await tx.update(deals).set({ stage: "lost", updatedAt: now }).where(eq(deals.id, open.id));
+      stageChange = [open, open.stage, "lost"];
     }
   }
 
   if (input.listId) {
     // Every logged call takes the contact out of the current pass through the list.
     // "Re-queue unreached" on the list page brings back the ones worth another try.
-    await db
+    await tx
       .update(listMembers)
       .set({
         lastOutcome: outcome,
@@ -407,9 +423,7 @@ export async function logCall(input: LogCallInput) {
       .where(and(eq(listMembers.listId, input.listId), eq(listMembers.contactId, contactId)));
   }
 
-  await fireAutomations({ trigger: "call_logged", value: outcome, contactId });
-  refresh();
-  return { activityId: activity.id };
+  return { activityId: activity.id, contact, status: updates.status, stageChange };
 }
 
 export async function addActivity(fd: FormData) {
