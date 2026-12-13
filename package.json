@@ -70,6 +70,7 @@
       "electron/**",
       "public/**",
       "drizzle/**",
+      "!drizzle/meta/*_snapshot.json",
       ".next/**",
       "!.next/cache/**",
       "!.next/dev/**",
