@@ -73,7 +73,7 @@ export default async function SequencesPage() {
               ))}
               {listRows.map((l) => (
                 <option key={l.id} value={`list:${l.id}`}>
-                  Call list: {l.name}
+                  List: {l.name}
                 </option>
               ))}
             </Select>
@@ -130,7 +130,7 @@ export default async function SequencesPage() {
                         <option value="no_reply">Everyone I emailed who hasn&apos;t replied</option>
                         {listRows.map((l) => (
                           <option key={l.id} value={`list:${l.id}`}>
-                            Call list: {l.name}
+                            List: {l.name}
                           </option>
                         ))}
                       </Select>

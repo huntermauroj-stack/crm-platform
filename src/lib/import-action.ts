@@ -3,11 +3,21 @@
 import { or, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { companies, contacts, CONTACT_STATUSES, type ContactStatus } from "@/db/schema";
+import { companies, contacts, CONTACT_STATUSES, lists, type ContactStatus } from "@/db/schema";
 import { addContactsToList } from "./actions";
 import type { ImportField, ImportRow } from "./import-fields";
 import { phoneKey } from "./phone";
 import { leadScore } from "./lead-score";
+
+/** Creates (or reuses, by name) a list so an import can drop its contacts straight into it. */
+export async function ensureList(name: string): Promise<number | null> {
+  const n = name.trim();
+  if (!n) return null;
+  const existing = await db.query.lists.findFirst({ where: eq(lists.name, n) });
+  if (existing) return existing.id;
+  const [row] = await db.insert(lists).values({ name: n }).returning({ id: lists.id });
+  return row?.id ?? null;
+}
 
 export type ImportResult = { created: number; updated: number; skipped: number; addedToList: number };
 

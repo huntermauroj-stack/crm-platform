@@ -213,7 +213,7 @@ export function AutomationEditor({ rule, lists, onDone }: { rule?: EditableRule;
                 </Field>
               )}
               {a.kind === "list" && (
-                <Field label="Call list" className="w-56">
+                <Field label="List" className="w-56">
                   <Select value={a.listId || ""} onChange={(e) => setAction(i, { ...a, listId: Number(e.target.value) })}>
                     <option value="">Pick a list</option>
                     {lists.map((l) => (

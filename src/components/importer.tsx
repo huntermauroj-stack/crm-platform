@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Papa from "papaparse";
 import { useMemo, useState, useTransition } from "react";
-import { importContacts, type ImportResult } from "@/lib/import-action";
+import { ensureList, importContacts, type ImportResult } from "@/lib/import-action";
 import { IMPORT_FIELDS, type ImportField, type ImportRow } from "@/lib/import-fields";
 import { CONTACT_STATUSES, type ContactStatus } from "@/lib/constants";
 import { STATUS_LABELS } from "@/lib/labels";
@@ -47,6 +47,7 @@ export function Importer({ lists, defaultListId }: { lists: { id: number; name: 
   const [fileName, setFileName] = useState("");
   const [listId, setListId] = useState<string>(defaultListId ? String(defaultListId) : "");
   const [status, setStatus] = useState<ContactStatus>("prospect");
+  const [newList, setNewList] = useState("");
   const [source, setSource] = useState("");
   const [updateExisting, setUpdateExisting] = useState(false);
   const [pending, start] = useTransition();
@@ -98,11 +99,12 @@ export function Importer({ lists, defaultListId }: { lists: { id: number; name: 
       const total: ImportResult = { created: 0, updated: 0, skipped: 0, addedToList: 0 };
       const size = 250;
       try {
+        const targetList = newList.trim() ? await ensureList(newList) : listId ? Number(listId) : null;
         for (let i = 0; i < mapped.length; i += size) {
           setProgress(`Importing ${Math.min(i + size, mapped.length)} of ${mapped.length}…`);
           const r = await importContacts(mapped.slice(i, i + size), {
             source: source || "CSV import",
-            listId: listId ? Number(listId) : null,
+            listId: targetList,
             defaultStatus: status,
             updateExisting,
           });
@@ -169,7 +171,10 @@ export function Importer({ lists, defaultListId }: { lists: { id: number; name: 
 
           <Card title="Options">
             <div className="grid gap-3 p-4 sm:grid-cols-3">
-              <Field label="Add to call list">
+              <Field label="Or make a new list">
+                <Input value={newList} onChange={(e) => setNewList(e.target.value)} placeholder="e.g. Old network: likely owners" />
+              </Field>
+              <Field label="Add to list">
                 <Select value={listId} onChange={(e) => setListId(e.target.value)}>
                   <option value="">None</option>
                   {lists.map((l) => (
