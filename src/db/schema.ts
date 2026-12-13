@@ -1,5 +1,22 @@
 import { sql } from "drizzle-orm";
 import { integer, real, sqliteTable, text, index, primaryKey, uniqueIndex } from "drizzle-orm/sqlite-core";
+import type {
+  ActivityType,
+  ApprovalGate,
+  CallOutcome,
+  ContactStatus,
+  ContractStatus,
+  DealStage,
+  IdeaKind,
+  Plan,
+  ProblemStatus,
+  ProjectStage,
+  RecordingStatus,
+  Solvability,
+  SubStatus,
+} from "../lib/constants";
+
+export * from "../lib/constants";
 
 const id = () => integer("id").primaryKey({ autoIncrement: true });
 const createdAt = () =>
@@ -22,9 +39,6 @@ export const companies = sqliteTable("companies", {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
-
-export const CONTACT_STATUSES = ["prospect", "lead", "opportunity", "client", "past_client", "do_not_contact"] as const;
-export type ContactStatus = (typeof CONTACT_STATUSES)[number];
 
 export const contacts = sqliteTable(
   "contacts",
@@ -54,17 +68,6 @@ export const contacts = sqliteTable(
   (t) => [index("contacts_company_idx").on(t.companyId), index("contacts_status_idx").on(t.status), index("contacts_score_idx").on(t.leadScore)],
 );
 
-export const DEAL_STAGES = [
-  "new_lead",
-  "contacted",
-  "discovery",
-  "proposal",
-  "negotiation",
-  "won",
-  "lost",
-] as const;
-export type DealStage = (typeof DEAL_STAGES)[number];
-
 export const deals = sqliteTable(
   "deals",
   {
@@ -84,21 +87,6 @@ export const deals = sqliteTable(
   },
   (t) => [index("deals_stage_idx").on(t.stage)],
 );
-
-export const ACTIVITY_TYPES = ["call", "note", "email", "meeting", "sms", "linkedin"] as const;
-export type ActivityType = (typeof ACTIVITY_TYPES)[number];
-
-export const CALL_OUTCOMES = [
-  "connected",
-  "meeting_booked",
-  "not_interested",
-  "call_back",
-  "voicemail",
-  "no_answer",
-  "gatekeeper",
-  "wrong_number",
-] as const;
-export type CallOutcome = (typeof CALL_OUTCOMES)[number];
 
 export const activities = sqliteTable(
   "activities",
@@ -174,9 +162,6 @@ export const listMembers = sqliteTable(
   (t) => [primaryKey({ columns: [t.listId, t.contactId] })],
 );
 
-export const RECORDING_STATUSES = ["uploaded", "transcribing", "transcribed", "analyzing", "done", "error"] as const;
-export type RecordingStatus = (typeof RECORDING_STATUSES)[number];
-
 export const recordings = sqliteTable("recordings", {
   id: id(),
   contactId: integer("contact_id").references(() => contacts.id, { onDelete: "set null" }),
@@ -193,15 +178,6 @@ export const recordings = sqliteTable("recordings", {
   analysisAppliedAt: integer("analysis_applied_at", { mode: "timestamp" }),
   createdAt: createdAt(),
 });
-
-export const SOLVABILITY = ["yes", "partially", "no"] as const;
-export type Solvability = (typeof SOLVABILITY)[number];
-
-export const IDEA_KINDS = ["service", "product", "build"] as const;
-export type IdeaKind = (typeof IDEA_KINDS)[number];
-
-export const PROBLEM_STATUSES = ["open", "can_solve_now", "pitched", "solved", "not_a_fit"] as const;
-export type ProblemStatus = (typeof PROBLEM_STATUSES)[number];
 
 /** A business problem a prospect or client mentioned, tracked so it can be revisited as offers change. */
 export const problems = sqliteTable(
@@ -338,11 +314,6 @@ export type ChangeLogEntry = typeof changeLog.$inferSelect;
 
 // ---------- Billing ----------
 
-export const PLANS = ["care", "care_plus", "ai_visibility", "own_it", "custom"] as const;
-export type Plan = (typeof PLANS)[number];
-export const SUB_STATUSES = ["active", "paused", "cancelled", "paid_off"] as const;
-export type SubStatus = (typeof SUB_STATUSES)[number];
-
 /** A client's plan: what they pay, how often, and when the next payment is due. */
 export const subscriptions = sqliteTable(
   "subscriptions",
@@ -420,9 +391,6 @@ export const siteChecks = sqliteTable(
 );
 
 // ---------- Delivery ----------
-
-export const PROJECT_STAGES = ["kickoff", "content", "build", "review", "live"] as const;
-export type ProjectStage = (typeof PROJECT_STAGES)[number];
 
 /** Building one client's site, from signed contract to live. */
 export const projects = sqliteTable("projects", {
@@ -543,9 +511,6 @@ export type Sequence = typeof sequences.$inferSelect;
 export type SequenceEnrollment = typeof sequenceEnrollments.$inferSelect;
 export type SavedView = typeof savedViews.$inferSelect;
 export type TimeEntry = typeof timeEntries.$inferSelect;
-/** Rapport OS departments. The agents (n8n workflows and Claude tasks) each belong to one. */
-export const DEPARTMENTS = ["Lead Finder", "Sales Support", "Delivery", "Marketing", "Finance", "Maintenance"] as const;
-export type Department = (typeof DEPARTMENTS)[number];
 
 /** Everything an agent did: shown on the Dashboard feed and the Team activity log. */
 export const agentActivity = sqliteTable(
@@ -565,9 +530,6 @@ export const agentActivity = sqliteTable(
   },
   (t) => [index("agent_activity_when_idx").on(t.occurredAt), uniqueIndex("agent_activity_ext_idx").on(t.externalId)],
 );
-
-export const APPROVAL_GATES = ["spending", "first_contact", "contract", "goes_live", "goes_public", "other"] as const;
-export type ApprovalGate = (typeof APPROVAL_GATES)[number];
 
 /** Things an agent wants to do that need Hunter's OK first. Nothing goes out until approved. */
 export const approvals = sqliteTable(
@@ -616,9 +578,6 @@ export const teamMessages = sqliteTable(
 );
 
 export type TeamMessage = typeof teamMessages.$inferSelect;
-
-export const CONTRACT_STATUSES = ["draft", "sent", "signed", "void"] as const;
-export type ContractStatus = (typeof CONTRACT_STATUSES)[number];
 
 /** A client's service agreement: filled-in fields, the (editable) contract text, and where it is in signing. */
 export const contracts = sqliteTable(

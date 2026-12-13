@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { logCall } from "@/lib/actions";
 import { aiCallDraft, sendCallEmail } from "@/lib/call-email-actions";
 import { callDraft } from "@/lib/call-email-defs";
-import { CALL_OUTCOMES, type CallOutcome } from "@/db/schema";
+import { CALL_OUTCOMES, type CallOutcome } from "@/lib/constants";
 import { OUTCOME_FOLLOW_UP_DAYS, OUTCOME_LABELS } from "@/lib/labels";
 import { addDays, toDateInput } from "@/lib/format";
 import { Button, Card, Field, Input, Textarea, cx } from "./ui";

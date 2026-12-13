@@ -1,8 +1,7 @@
 // Shared definitions for automation rules: safe to import from client components.
-import { CALL_OUTCOMES, CONTACT_STATUSES, DEAL_STAGES, type ContactStatus, type DealStage } from "@/db/schema";
+import { CALL_OUTCOMES, CONTACT_STATUSES, DEAL_STAGES, type ContactStatus, type DealStage, type Department } from "./constants";
 
-export const DEPARTMENTS = ["Lead Finder", "Sales Support", "Delivery", "Marketing", "Finance", "Maintenance"] as const;
-export type Department = (typeof DEPARTMENTS)[number];
+export { DEPARTMENTS, type Department } from "./constants";
 
 export const TRIGGERS = {
   deal_stage: { label: "A deal moves to a stage", value: "stage", timed: false },
