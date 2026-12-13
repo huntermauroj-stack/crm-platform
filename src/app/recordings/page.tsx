@@ -21,7 +21,18 @@ const STATUS: Record<string, string> = {
 
 export default async function RecordingsPage() {
   const rows = await db
-    .select({ r: recordings, first: contacts.firstName, last: contacts.lastName })
+    .select({
+      r: {
+        id: recordings.id,
+        fileName: recordings.fileName,
+        createdAt: recordings.createdAt,
+        durationSec: recordings.durationSec,
+        status: recordings.status,
+        analysisAppliedAt: recordings.analysisAppliedAt,
+      },
+      first: contacts.firstName,
+      last: contacts.lastName,
+    })
     .from(recordings)
     .leftJoin(contacts, eq(recordings.contactId, contacts.id))
     .orderBy(desc(recordings.createdAt));
