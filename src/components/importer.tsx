@@ -5,7 +5,7 @@ import Papa from "papaparse";
 import { useMemo, useState, useTransition } from "react";
 import { importContacts, type ImportResult } from "@/lib/import-action";
 import { IMPORT_FIELDS, type ImportField, type ImportRow } from "@/lib/import-fields";
-import { CONTACT_STATUSES, type ContactStatus } from "@/db/schema";
+import { CONTACT_STATUSES, type ContactStatus } from "@/lib/constants";
 import { STATUS_LABELS } from "@/lib/labels";
 import { Button, Card, Field, Input, Select } from "./ui";
 import { Icon } from "./icons";

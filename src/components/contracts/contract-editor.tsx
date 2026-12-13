@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { PLANS, type Plan } from "@/db/schema";
+import { PLANS, type Plan } from "@/lib/constants";
 import { CONTRACT_FIELDS, missingFields, fieldLabel, PLAN_CONTRACT_TEXT, signatureInfo, type ContractFields } from "@/lib/contract-defs";
 import { saveContract } from "@/lib/contract-actions";
 import { PLAN_INFO } from "@/lib/billing-defs";

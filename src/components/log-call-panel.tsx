@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { logCall } from "@/lib/actions";
-import { CALL_OUTCOMES, type CallOutcome } from "@/db/schema";
+import { CALL_OUTCOMES, type CallOutcome } from "@/lib/constants";
 import { OUTCOME_FOLLOW_UP_DAYS, OUTCOME_LABELS } from "@/lib/labels";
 import { addDays, toDateInput } from "@/lib/format";
 import { uploadRecording } from "@/lib/audio-client";
