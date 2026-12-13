@@ -115,6 +115,32 @@ export async function setContactStatus(id: number, status: ContactStatus) {
   refresh();
 }
 
+export async function setContactsStatus(contactIds: number[], status: ContactStatus) {
+  if (!Array.isArray(contactIds) || !CONTACT_STATUSES.includes(status)) return;
+  const ids = [...new Set(contactIds.filter(Number.isSafeInteger))];
+  if (!ids.length) return;
+  const batchSize = 500;
+  for (let i = 0; i < ids.length; i += batchSize) {
+    const batch = ids.slice(i, i + batchSize);
+    const selected = inArray(contacts.id, batch);
+    const rows = await db.transaction(async (tx) => {
+      const before = await tx
+        .select({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName, status: contacts.status })
+        .from(contacts)
+        .where(selected);
+      await tx.update(contacts).set({ status, updatedAt: new Date() }).where(selected);
+      return before;
+    });
+    // Run each contact's log and automations in selection order, after the update commits.
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    for (const id of batch) {
+      const before = byId.get(id);
+      if (before && before.status !== status) await statusChanged(id, fullName(before), before.status, status);
+    }
+  }
+  refresh();
+}
+
 async function statusChanged(id: number, label: string, before: ContactStatus, after: ContactStatus, actor: "you" | "sync" = "you") {
   await logChange({ actor, entity: "contact", entityId: id, label, field: "status", before, after });
   await fireAutomations({ trigger: "contact_status", value: after, contactId: id });
