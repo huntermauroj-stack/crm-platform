@@ -37,6 +37,7 @@ export type AutomationEvent = {
 const MAX_DEPTH = 3;
 /** Time-based rules act on at most this many contacts or deals per rule per check, so enabling one never floods Tasks. */
 const MAX_PER_SWEEP = 25;
+const TIMED_BATCH_SIZE = 500;
 
 export function automationsPaused(department?: string) {
   return department ? isDepartmentPaused(department) : isAllPaused();
@@ -76,11 +77,13 @@ function valueMatches(rule: AutomationRule, ev: AutomationEvent) {
 
 function contactMatches(rule: AutomationRule, contact: Contact | null) {
   if (rule.onlyStatus && contact?.status !== rule.onlyStatus) return false;
-  if (rule.onlyTag) {
-    const tags = (contact?.tags ?? "").toLowerCase().split(/[,;]/).map((t) => t.trim());
-    if (!tags.includes(rule.onlyTag.trim().toLowerCase())) return false;
-  }
-  return true;
+  return tagMatches(rule.onlyTag, contact?.tags);
+}
+
+function tagMatches(onlyTag: string | null, tags: string | null | undefined) {
+  if (!onlyTag) return true;
+  const values = (tags ?? "").toLowerCase().split(/[,;]/).map((t) => t.trim());
+  return values.includes(onlyTag.trim().toLowerCase());
 }
 
 type Ctx = { contact: Contact | null; deal: Deal | null; company: string | null };
@@ -302,51 +305,52 @@ export async function runTimedAutomations() {
     for (const rule of rules) {
       if (automationsPaused(rule.department) || !rule.days || rule.days < 1) continue;
       const cutoff = Math.floor(addDays(new Date(), -rule.days).getTime() / 1000);
-      if (rule.trigger === "contact_idle") {
-        const rows = await db.all<{ id: number }>(sql`
-          select c.id from contacts c
+      const idle = rule.trigger === "contact_idle";
+      const stage = rule.triggerValue?.trim();
+      const candidates = idle
+        ? sql`
+          select c.id, coalesce(c.last_contacted_at, c.created_at) as since, c.status, c.tags
+          from contacts c
           where c.status != 'do_not_contact'
-            and coalesce(c.last_contacted_at, c.created_at) < ${cutoff}
             and not exists (
               select 1 from automation_runs r
               where r.rule_id = ${rule.id} and r.contact_id = c.id
                 and r.created_at >= coalesce(c.last_contacted_at, c.created_at)
-            )
-          order by coalesce(c.last_contacted_at, c.created_at)
-          limit 500`);
-        let n = 0;
-        for (const { id } of rows) {
+            )`
+        : sql`
+          select d.id, d.updated_at as since, c.status, c.tags
+          from deals d left join contacts c on c.id = d.contact_id
+          where ${stage ? sql`d.stage = ${stage}` : sql`d.stage not in ('won','lost')`}
+            and not exists (
+              select 1 from automation_runs r
+              where r.rule_id = ${rule.id} and r.deal_id = d.id
+                and r.created_at >= d.updated_at
+            )`;
+
+      let n = 0;
+      let after = sql``;
+      while (n < MAX_PER_SWEEP) {
+        const rows = await db.all<{ id: number; since: number; tags: string | null }>(sql`
+          select id, since, tags from (${candidates})
+          where since < ${cutoff}
+            ${rule.onlyStatus ? sql`and status = ${rule.onlyStatus}` : sql``}
+            ${after}
+          order by since, id
+          limit ${TIMED_BATCH_SIZE}`);
+        for (const { id, tags } of rows) {
           if (n >= MAX_PER_SWEEP) break;
-          const ctx = await loadContext(id, null);
+          if (!tagMatches(rule.onlyTag, tags)) continue;
+          const ctx = idle ? await loadContext(id, null) : await loadContext(null, id);
           if (!contactMatches(rule, ctx.contact)) continue;
-          await runRule(rule, "contact_idle", ctx, 0, [rule.id]);
+          await runRule(rule, idle ? "contact_idle" : "deal_stuck", ctx, 0, [rule.id]);
           n++;
         }
-        fired += n;
-      } else {
-        const stage = rule.triggerValue?.trim();
-        const rows = await db
-          .select({ id: deals.id })
-          .from(deals)
-          .where(
-            and(
-              stage ? eq(deals.stage, stage as Deal["stage"]) : sql`${deals.stage} not in ('won','lost')`,
-              sql`${deals.updatedAt} < ${cutoff}`,
-              sql`not exists (select 1 from automation_runs r where r.rule_id = ${rule.id} and r.deal_id = ${deals.id} and r.created_at >= ${deals.updatedAt})`,
-            ),
-          )
-          .orderBy(deals.updatedAt)
-          .limit(500);
-        let n = 0;
-        for (const { id } of rows) {
-          if (n >= MAX_PER_SWEEP) break;
-          const ctx = await loadContext(null, id);
-          if (!contactMatches(rule, ctx.contact)) continue;
-          await runRule(rule, "deal_stuck", ctx, 0, [rule.id]);
-          n++;
-        }
-        fired += n;
+        if (rows.length < TIMED_BATCH_SIZE) break;
+        // Runs remove candidates, so resume after the last row instead of using an offset.
+        const last = rows[rows.length - 1];
+        after = sql`and (since, id) > (${last.since}, ${last.id})`;
       }
+      fired += n;
     }
   } catch (e) {
     console.error("Timed automations failed", e);
