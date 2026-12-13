@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   activities,
@@ -364,10 +364,4 @@ export function startAutomationTimer() {
   if (g.__automationTimer) return;
   setTimeout(() => void runTimedAutomations(), 60_000);
   g.__automationTimer = setInterval(() => void runTimedAutomations(), 30 * 60_000);
-}
-
-/** Recent runs since a time, used by the page. */
-export async function recentRunCount(since: Date) {
-  const [r] = await db.select({ n: sql<number>`count(*)` }).from(automationRuns).where(gt(automationRuns.createdAt, since));
-  return r?.n ?? 0;
 }

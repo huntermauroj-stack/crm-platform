@@ -248,13 +248,6 @@ export async function moveDeal(id: number, stage: DealStage, beforeId: number | 
   refresh();
 }
 
-export async function deleteDeal(id: number) {
-  const d = await db.query.deals.findFirst({ where: eq(deals.id, id) });
-  await db.delete(deals).where(eq(deals.id, id));
-  if (d) await logChange({ entity: "deal", entityId: id, label: d.name, field: "deleted", before: d.stage });
-  refresh();
-}
-
 const STATUS_RANK: Record<ContactStatus, number> = {
   do_not_contact: -1,
   prospect: 0,

@@ -149,11 +149,6 @@ export async function applyAnalysis(recordingId: number, fd: FormData) {
   revalidatePath("/", "layout");
 }
 
-export async function linkRecording(recordingId: number, contactId: number | null) {
-  await db.update(recordings).set({ contactId }).where(eq(recordings.id, recordingId));
-  revalidatePath("/", "layout");
-}
-
 export async function deleteRecording(recordingId: number) {
   const rec = await db.query.recordings.findFirst({ where: eq(recordings.id, recordingId) });
   if (!rec) return;

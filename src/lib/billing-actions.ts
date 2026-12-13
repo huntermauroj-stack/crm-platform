@@ -74,11 +74,6 @@ export async function markPaid(id: number, withLateFee = false) {
   refresh();
 }
 
-export async function deletePayment(id: number) {
-  await db.delete(payments).where(eq(payments.id, id));
-  refresh();
-}
-
 export async function setSubscriptionStatus(id: number, status: SubStatus) {
   const s = await db.query.subscriptions.findFirst({ where: eq(subscriptions.id, id) });
   if (!s || !SUB_STATUSES.includes(status)) return;
