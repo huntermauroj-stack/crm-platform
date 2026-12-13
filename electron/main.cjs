@@ -255,7 +255,9 @@ function createWindow() {
 
   // Links to websites, tel: and mailto: open outside the app (tel: opens Phone Link or your default calling app).
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (!isInternal(url)) void shell.openExternal(url);
+    // Websites, tel: and mailto: open outside. Rapport's own pages that open in a new tab (build previews,
+    // files) go to the default browser too, since the app window has no tabs.
+    void shell.openExternal(url);
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (e, url) => {
