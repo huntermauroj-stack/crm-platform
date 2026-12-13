@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useOptimistic, useState, useTransition } from "react";
 import { moveDeal } from "@/lib/actions";
-import { DEAL_STAGES, type DealStage } from "@/db/schema";
+import { DEAL_STAGES, type DealStage } from "@/lib/constants";
 import { STAGE_ACCENTS, STAGE_LABELS } from "@/lib/labels";
 import { money, relative } from "@/lib/format";
 import { cx } from "./ui";

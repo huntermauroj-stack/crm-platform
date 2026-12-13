@@ -20,18 +20,11 @@ import {
   type ContactStatus,
   type DealStage,
 } from "@/db/schema";
-import { addDays, fullName, parseDateInput } from "./format";
+import { addDays, fullName, parseDateInput, str } from "./format";
 import { OUTCOME_FOLLOW_UP_DAYS, OUTCOME_LABELS } from "./labels";
 import { leadScore } from "./lead-score";
 import { fireAutomations } from "./automations";
 import { logChange } from "./change-log";
-
-function str(fd: FormData, key: string): string | null {
-  const v = fd.get(key);
-  if (typeof v !== "string") return null;
-  const t = v.trim();
-  return t === "" ? null : t;
-}
 
 function num(fd: FormData, key: string): number | null {
   const v = str(fd, key);
@@ -271,13 +264,6 @@ export async function moveDeal(id: number, stage: DealStage, beforeId: number | 
   const d = await db.query.deals.findFirst({ where: eq(deals.id, id) });
   if (d?.contactId) await bumpStatusForStage(d.contactId, stage);
   if (d && prev) await stageChanged(d, prev.stage, stage);
-  refresh();
-}
-
-export async function deleteDeal(id: number) {
-  const d = await db.query.deals.findFirst({ where: eq(deals.id, id) });
-  await db.delete(deals).where(eq(deals.id, id));
-  if (d) await logChange({ entity: "deal", entityId: id, label: d.name, field: "deleted", before: d.stage });
   refresh();
 }
 

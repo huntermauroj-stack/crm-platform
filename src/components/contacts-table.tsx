@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
 import { addContactsToList, setContactsStatus } from "@/lib/actions";
-import { CONTACT_STATUSES, type ContactStatus } from "@/db/schema";
+import { CONTACT_STATUSES, type ContactStatus } from "@/lib/constants";
 import { STATUS_COLORS, STATUS_LABELS } from "@/lib/labels";
 import { fullName, initials, isPast, relative, telHref } from "@/lib/format";
 import { Avatar, Badge, Button, Empty, Select } from "./ui";

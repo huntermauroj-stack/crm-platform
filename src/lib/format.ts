@@ -64,6 +64,11 @@ export function addDays(d: Date, days: number) {
   return r;
 }
 
+export function str(fd: FormData, key: string): string | null {
+  const v = fd.get(key);
+  return typeof v === "string" ? v.trim() || null : null;
+}
+
 /** Parse an <input type="date"> or datetime-local value into a Date (local time). */
 export function parseDateInput(v: FormDataEntryValue | null): Date | null {
   if (!v || typeof v !== "string" || !v.trim()) return null;

@@ -1,10 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { CONTACT_STATUSES, DEAL_STAGES } from "@/db/schema";
+import { CONTACT_STATUSES, DEAL_STAGES, DEPARTMENTS } from "@/lib/constants";
 import {
   ACTION_LABELS,
-  DEPARTMENTS,
   MERGE_HELP,
   TASK_TYPES,
   TRIGGER_KEYS,

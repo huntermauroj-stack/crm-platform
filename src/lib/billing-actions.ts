@@ -7,14 +7,10 @@ import { companies, contacts, deals, payments, PLANS, SUB_STATUSES, subscription
 import { addMonth } from "./billing";
 import { BUYOUT, LATE_FEE, PLAN_INFO } from "./billing-defs";
 import { logChange } from "./change-log";
-import { parseDateInput } from "./format";
+import { parseDateInput, str } from "./format";
 
 function refresh() {
   revalidatePath("/", "layout");
-}
-function str(fd: FormData, k: string) {
-  const v = fd.get(k);
-  return typeof v === "string" && v.trim() ? v.trim() : null;
 }
 
 export async function saveSubscription(id: number | null, fd: FormData) {
@@ -71,11 +67,6 @@ export async function markPaid(id: number, withLateFee = false) {
   });
   if (!subscription) return;
   await logChange({ entity: "invoice", entityId: id, label: subscription.name, field: "payment", after: `$${subscription.amount}${withLateFee ? ` + $${LATE_FEE} late fee` : ""}` });
-  refresh();
-}
-
-export async function deletePayment(id: number) {
-  await db.delete(payments).where(eq(payments.id, id));
   refresh();
 }
 
