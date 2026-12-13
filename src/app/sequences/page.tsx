@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { contacts, lists, sequenceEnrollments, sequences } from "@/db/schema";
 import { parseSteps } from "@/lib/sequence-defs";
@@ -21,7 +21,7 @@ const STATUS: Record<string, string> = {
 };
 
 export default async function SequencesPage() {
-  const [seqs, enrolls, listRows] = await Promise.all([
+  const [seqs, enrolls, listRows, countRows] = await Promise.all([
     db.select().from(sequences).orderBy(sequences.id),
     db
       .select({ e: sequenceEnrollments, firstName: contacts.firstName, lastName: contacts.lastName })
@@ -30,7 +30,13 @@ export default async function SequencesPage() {
       .orderBy(desc(sequenceEnrollments.startedAt))
       .limit(500),
     db.select({ id: lists.id, name: lists.name }).from(lists).orderBy(lists.name),
+    db
+      .select({ sequenceId: sequenceEnrollments.sequenceId, status: sequenceEnrollments.status, n: sql<number>`count(*)` })
+      .from(sequenceEnrollments)
+      .groupBy(sequenceEnrollments.sequenceId, sequenceEnrollments.status),
   ]);
+  const counts = new Map<string, number>(countRows.map((r) => [`${r.sequenceId}:${r.status}`, r.n]));
+  const countFor = (id: number, status: string) => counts.get(`${id}:${status}`) ?? 0;
   const paused = isDepartmentPaused("Sales Support");
 
   return (
@@ -62,7 +68,7 @@ export default async function SequencesPage() {
               <option value="top">Top leads by score (not touched in 7 days)</option>
               {seqs.map((s) => (
                 <option key={s.id} value={`seq:${s.id}`}>
-                  Sequence: {s.name} ({enrolls.filter((x) => x.e.sequenceId === s.id && x.e.status === "active").length} active)
+                  Sequence: {s.name} ({countFor(s.id, "active")} active)
                 </option>
               ))}
               {listRows.map((l) => (
@@ -80,7 +86,7 @@ export default async function SequencesPage() {
           {seqs.map((s) => {
             const steps = parseSteps(s.steps);
             const mine = enrolls.filter((x) => x.e.sequenceId === s.id);
-            const count = (st: string) => mine.filter((x) => x.e.status === st).length;
+            const count = (st: string) => countFor(s.id, st);
             return (
               <Card
                 key={s.id}

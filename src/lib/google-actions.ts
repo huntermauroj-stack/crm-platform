@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { activities, contacts, tasks } from "@/db/schema";
+import { DO_NOT_CONTACT_ERROR } from "./labels";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -74,12 +75,13 @@ export async function logCalendarMeeting(input: {
 
 /** Sends through the connected Gmail account, then logs it like a composed email. */
 export async function sendViaGmail(input: { contactId: number; to: string; subject: string; body: string }) {
-  const { sendGmail } = await import("./google");
   const to = input.to.trim();
   if (!EMAIL_RE.test(to)) throw new Error("Enter a valid email address.");
   if (!input.subject.trim()) throw new Error("Add a subject.");
-  const sent = await sendGmail({ to, subject: input.subject, body: input.body });
   const c = await loadContact(input.contactId);
+  if (c.status === "do_not_contact") return { error: DO_NOT_CONTACT_ERROR };
+  const { sendGmail } = await import("./google");
+  const sent = await sendGmail({ to, subject: input.subject, body: input.body });
   const now = new Date();
   await db.insert(activities).values({
     type: "email",
@@ -106,11 +108,13 @@ export async function createMeetingViaCalendar(input: {
   guest?: string | null;
   timeZone?: string;
 }) {
-  const { createCalendarEvent } = await import("./google");
   const start = new Date(input.startIso);
   if (Number.isNaN(start.getTime())) throw new Error("Invalid meeting time");
   const guest = input.guest?.trim();
   if (guest && !EMAIL_RE.test(guest)) throw new Error("The invite email doesn't look right.");
+  const c = await loadContact(input.contactId);
+  if (guest && c.status === "do_not_contact") return { error: DO_NOT_CONTACT_ERROR };
+  const { createCalendarEvent } = await import("./google");
   const ev = await createCalendarEvent({
     title: input.title.trim() || "Meeting",
     start,
@@ -120,7 +124,6 @@ export async function createMeetingViaCalendar(input: {
     guests: guest ? [guest] : [],
     timeZone: input.timeZone,
   });
-  const c = await loadContact(input.contactId);
   const ext = `gcal:${ev.id}:${c.id}`;
   const title = input.title.trim() || "Meeting";
   const when = start.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: input.timeZone });
