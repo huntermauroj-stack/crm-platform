@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { calendarEventUrl, fillTemplate, findPreviewLink, gmailComposeUrl } from "@/lib/google-links";
 import { createMeetingViaCalendar, logCalendarMeeting, logGmailEmail, sendViaGmail } from "@/lib/google-actions";
 import { addDays, toDateInput } from "@/lib/format";
+import { DO_NOT_CONTACT_ERROR } from "@/lib/labels";
 import { Button, Field, Input, Select, Textarea, cx } from "./ui";
 import { Icon } from "./icons";
 
@@ -50,8 +51,10 @@ export function GoogleQuickActions({
   phone,
   notes,
   compact,
+  doNotContact = false,
   googleConnected = false,
 }: {
+  doNotContact?: boolean;
   googleConnected?: boolean;
   contactId: number;
   firstName: string;
@@ -81,7 +84,8 @@ export function GoogleQuickActions({
         </button>
       </div>
       {saved && <p className="mt-2 text-right text-xs text-emerald-300">{saved}</p>}
-      {open === "email" && (
+      {open === "email" && doNotContact && <p className="mt-2 text-right text-xs text-rose-300">{DO_NOT_CONTACT_ERROR}</p>}
+      {open === "email" && !doNotContact && (
         <EmailPanel
           {...{ contactId, firstName, fullName, company, email, notes, googleConnected }}
           onDone={(msg) => {
@@ -92,7 +96,7 @@ export function GoogleQuickActions({
       )}
       {open === "meeting" && (
         <MeetingPanel
-          {...{ contactId, fullName, company, email, phone, googleConnected }}
+          {...{ contactId, fullName, company, email, phone, googleConnected, doNotContact }}
           onDone={(msg) => {
             setOpen(null);
             setSaved(msg);
@@ -170,7 +174,8 @@ function EmailPanel({
     setError(null);
     startTx(async () => {
       try {
-        await sendViaGmail({ contactId, to, subject, body });
+        const result = await sendViaGmail({ contactId, to, subject, body });
+        if (result?.error) return setError(result.error);
         onDone(`Sent from your Gmail to ${to} and logged on the timeline.`);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Couldn't send the email.");
@@ -223,6 +228,7 @@ function EmailPanel({
 
 function MeetingPanel({
   contactId,
+  doNotContact,
   fullName,
   company,
   email,
@@ -230,6 +236,7 @@ function MeetingPanel({
   googleConnected,
   onDone,
 }: {
+  doNotContact: boolean;
   googleConnected: boolean;
   contactId: number;
   fullName: string;
@@ -243,7 +250,8 @@ function MeetingPanel({
   const [day, setDay] = useState(toDateInput(nextWeekday10am()));
   const [time, setTime] = useState("10:00");
   const [minutes, setMinutes] = useState("30");
-  const [guest, setGuest] = useState(email ?? "");
+  const [inviteEmail, setInviteEmail] = useState(email ?? "");
+  const guest = doNotContact ? "" : inviteEmail;
   const [details, setDetails] = useState(
     [`Call with ${who}.`, phone ? `Phone: ${phone}` : null, "Agenda: walk through the website preview, answer questions, next steps."]
       .filter(Boolean)
@@ -265,7 +273,7 @@ function MeetingPanel({
     if (!w) return setError("Pick a date and time.");
     startTx(async () => {
       try {
-        await createMeetingViaCalendar({
+        const result = await createMeetingViaCalendar({
           contactId,
           title,
           startIso: w.start.toISOString(),
@@ -275,6 +283,7 @@ function MeetingPanel({
           guest,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         });
+        if (result.error) return setError(result.error);
         onDone(guest ? `Added to your Google Calendar and invited ${guest}.` : "Added to your Google Calendar and to Tasks.");
       } catch (e) {
         setError(e instanceof Error ? e.message : "Couldn't create the event.");
@@ -332,9 +341,11 @@ function MeetingPanel({
           </Select>
         </Field>
       </div>
-      <Field label="Invite (optional)">
-        <Input type="email" value={guest} onChange={(e) => setGuest(e.target.value)} placeholder="Their email, to send a calendar invite" />
-      </Field>
+      {!doNotContact && (
+        <Field label="Invite (optional)">
+          <Input type="email" value={guest} onChange={(e) => setInviteEmail(e.target.value)} placeholder="Their email, to send a calendar invite" />
+        </Field>
+      )}
       <Field label="Details">
         <Textarea value={details} onChange={(e) => setDetails(e.target.value)} className="min-h-24" />
       </Field>
