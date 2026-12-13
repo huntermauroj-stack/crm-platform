@@ -3,7 +3,7 @@ import { spawn, execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { builds, type Build } from "@/db/schema";
 import { readConfig, writeConfig } from "./config";
@@ -136,9 +136,9 @@ export async function checkAstra(): Promise<AstraStatus> {
 
 /* ---------- The job queue ---------- */
 
-const g = globalThis as unknown as { __buildQueue?: Promise<void>; __buildPids?: Map<number, number>; __buildCancelled?: Set<number> };
-const pids = (g.__buildPids ??= new Map());
-const cancelled = (g.__buildCancelled ??= new Set());
+type BuildRun = { cancelled: boolean; stop?: () => void; worker?: Promise<void> };
+const g = globalThis as unknown as { __buildQueue?: Promise<void>; __buildRuns?: Map<number, BuildRun> };
+const runs = (g.__buildRuns ??= new Map<number, BuildRun>());
 
 async function setBuild(id: number, patch: Partial<typeof builds.$inferInsert>) {
   await db.update(builds).set(patch).where(eq(builds.id, id));
@@ -146,8 +146,22 @@ async function setBuild(id: number, patch: Partial<typeof builds.$inferInsert>) 
 
 /** Builds run one at a time in the background, like recordings. */
 export function enqueueBuild(id: number) {
+  const run: BuildRun = { cancelled: false };
+  runs.set(id, run);
   const prev = g.__buildQueue ?? Promise.resolve();
-  g.__buildQueue = prev.then(() => runBuild(id)).catch((e) => console.error("build job failed", e));
+  g.__buildQueue = prev.then(async () => {
+    if (!run.cancelled && runs.get(id) === run) {
+      run.worker = runBuild(id, run).catch((e) => console.error("build job failed", e));
+      await run.worker;
+    }
+    // A cancelled queue entry may already have been replaced by its retry.
+    if (runs.get(id) === run) runs.delete(id);
+  });
+}
+
+export function waitForBuildStop(id: number) {
+  const run = runs.get(id);
+  return run?.cancelled ? run.worker : undefined;
 }
 
 /** After a restart, builds that were queued or mid-run start again (a half-done run starts over). */
@@ -163,10 +177,13 @@ export async function resumeBuilds() {
 }
 
 export async function cancelBuild(id: number) {
-  cancelled.add(id);
-  killTree(pids.get(id));
-  const [b] = await db.select().from(builds).where(eq(builds.id, id));
-  if (b && (b.status === "queued" || b.status === "running")) await setBuild(id, { status: "cancelled", progress: null, finishedAt: new Date() });
+  const run = runs.get(id);
+  if (run) {
+    run.cancelled = true;
+    run.stop?.();
+  }
+  await db.update(builds).set({ status: "cancelled", progress: null, finishedAt: new Date() })
+    .where(and(eq(builds.id, id), inArray(builds.status, ["queued", "running"])));
 }
 
 export async function recentBuilds(limit = 50): Promise<Build[]> {
@@ -183,38 +200,41 @@ House rules (Mauro Web & AI):
 - Do not publish or deploy anything. Do not use git.
 - When done, reply with a short summary: files made, what the signature element does, and anything the owner must supply.`;
 
-async function runBuild(id: number) {
+async function runBuild(id: number, run: BuildRun) {
   const [b] = await db.select().from(builds).where(eq(builds.id, id));
-  if (!b || b.status === "cancelled" || cancelled.has(id)) return;
+  if (!b || b.status === "cancelled" || run.cancelled) return;
   fs.mkdirSync(b.folder, { recursive: true });
   fs.writeFileSync(path.join(b.folder, "brief.txt"), b.brief, "utf8");
   await setBuild(id, { status: "running", startedAt: new Date(), error: null, progress: "Starting…", log: null, result: null });
   await logActivity({ department: "Delivery", job: "Builder", text: `Started build: ${b.title}`, result: "Running", status: "info", link: `/builds#b${id}` });
+  if (run.cancelled) return;
 
   let fallbackReason: string | null = null;
   if (b.prefer === "claude") fallbackReason = "You picked Claude for this build.";
   else {
     const st = await checkAstra();
+    if (run.cancelled) return;
     if (!st.ok) fallbackReason = st.detail;
     else {
-      const r = await buildWithAstra(b);
-      if (cancelled.has(id)) return;
+      const r = await buildWithAstra(b, run);
+      if (run.cancelled) return;
       if (r.ok) return finish(b, "astra", r.result, null);
       fallbackReason = r.error;
     }
   }
-  if (cancelled.has(id)) return;
   if (!aiConfigured()) {
     await setBuild(id, { status: "failed", progress: null, error: b.prefer === "claude" ? "There's no Anthropic key for Claude. Add one in Settings." : `Astra couldn't run (${fallbackReason}) and there's no Anthropic key for the Claude fallback.`, fallbackReason, finishedAt: new Date() });
     await logActivity({ department: "Delivery", job: "Builder", text: `Build failed: ${b.title}`, result: "Failed", status: "problem", link: `/builds#b${id}` });
     return;
   }
   await setBuild(id, { progress: `Astra not used (${fallbackReason}). Claude is building instead…`, fallbackReason });
+  if (run.cancelled) return;
   try {
-    const result = await buildWithClaude(b);
-    if (cancelled.has(id)) return;
+    const result = await buildWithClaude(b, run);
+    if (run.cancelled) return;
     await finish(b, "claude", result, fallbackReason);
   } catch (e) {
+    if (run.cancelled) return;
     const error = e instanceof Error ? e.message : String(e);
     await setBuild(id, { status: "failed", progress: null, error, finishedAt: new Date() });
     await logActivity({ department: "Delivery", job: "Builder", text: `Build failed: ${b.title}`, result: "Failed", status: "problem", link: `/builds#b${id}` });
@@ -233,7 +253,7 @@ async function finish(b: Build, engine: "astra" | "claude", result: string, fall
   });
 }
 
-async function buildWithAstra(b: Build): Promise<{ ok: true; result: string } | { ok: false; error: string }> {
+async function buildWithAstra(b: Build, run: BuildRun): Promise<{ ok: true; result: string } | { ok: false; error: string }> {
   const resultFile = path.join(b.folder, "result.txt");
   let tail = "";
   let lastWrite = 0;
@@ -244,8 +264,9 @@ async function buildWithAstra(b: Build): Promise<{ ok: true; result: string } | 
       cwd: b.folder,
       input: `${b.brief.trim()}\n${HOUSE_RULES}`,
       timeoutMs: RUN_LIMIT_MS,
-      onSpawn: (pid) => pids.set(b.id, pid),
+      onSpawn: (pid) => { run.stop = () => killTree(pid); },
       onOutput: (s) => {
+        if (run.cancelled) return;
         tail = (tail + s).slice(-LOG_KEEP);
         if (Date.now() - lastWrite > 4000) {
           lastWrite = Date.now();
@@ -255,7 +276,7 @@ async function buildWithAstra(b: Build): Promise<{ ok: true; result: string } | 
       },
     },
   );
-  pids.delete(b.id);
+  run.stop = undefined;
   await setBuild(b.id, { log: (tail || r.out).slice(-LOG_KEEP) });
   if (r.notFound) return { ok: false, error: "Codex isn't installed on this PC." };
   if (r.timedOut) return { ok: false, error: `Astra ran longer than ${RUN_LIMIT_MS / 60_000} minutes and was stopped.` };
@@ -272,7 +293,7 @@ async function buildWithAstra(b: Build): Promise<{ ok: true; result: string } | 
   return { ok: true, result: result || "Astra finished. No summary was written." };
 }
 
-async function buildWithClaude(b: Build): Promise<string> {
+async function buildWithClaude(b: Build, run: BuildRun): Promise<string> {
   const system = `You are a senior web designer and front-end developer building a one-page website for a small business. Output ONLY the complete index.html document, starting with <!DOCTYPE html>. No commentary before or after.\n${HOUSE_RULES.replace("- When done, reply with a short summary: files made, what the signature element does, and anything the owner must supply.", "")}`;
   const stream = anthropic().messages.stream({
     model: BUILD_FALLBACK_MODEL,
@@ -280,17 +301,20 @@ async function buildWithClaude(b: Build): Promise<string> {
     system,
     messages: [{ role: "user", content: b.brief }],
   });
+  run.stop = () => stream.abort();
   let chars = 0;
   let lastWrite = 0;
   stream.on("text", (t) => {
+    if (run.cancelled) return;
     chars += t.length;
     if (Date.now() - lastWrite > 4000) {
       lastWrite = Date.now();
       void setBuild(b.id, { progress: `Claude is writing the page… ${Math.round(chars / 1000)} KB` });
     }
-    if (cancelled.has(b.id)) stream.abort();
   });
   const msg = await stream.finalMessage();
+  run.stop = undefined;
+  if (run.cancelled) return "";
   const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("");
   const html = text.slice(Math.max(0, text.search(/<!doctype html/i))).replace(/```\s*$/, "").trim();
   if (!/<html/i.test(html)) throw new Error("Claude's answer didn't contain a web page.");
