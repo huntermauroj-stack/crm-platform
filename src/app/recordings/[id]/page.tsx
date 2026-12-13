@@ -175,7 +175,7 @@ export default async function RecordingPage({ params }: PageProps<"/recordings/[
               <div className="p-4 text-sm">
                 <div className="mb-2 font-medium text-zinc-200">Subject: {a.followUpEmail.subject}</div>
                 <p className="whitespace-pre-wrap leading-relaxed text-zinc-300">{a.followUpEmail.body}</p>
-                {contact?.email && (
+                {contact?.email && contact.status !== "do_not_contact" && (
                   <a
                     href={`mailto:${contact.email}?subject=${encodeURIComponent(a.followUpEmail.subject)}&body=${encodeURIComponent(a.followUpEmail.body)}`}
                     className="mt-3 inline-flex items-center gap-1.5 text-sm text-accent-300 hover:text-accent-400"

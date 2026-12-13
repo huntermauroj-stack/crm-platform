@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { and, desc, eq, sql } from "drizzle-orm";
 import QRCode from "qrcode";
 import { GoogleQuickActions } from "@/components/google-quick-actions";
+import { callableContact, nextListCall } from "@/lib/call-list-queries";
 import { googleReady } from "@/lib/google-sync";
 import { db } from "@/db";
 import { activities, companies, contacts, listMembers, lists, deals } from "@/db/schema";
@@ -25,15 +26,10 @@ export default async function CallPage({ params }: PageProps<"/lists/[id]/call">
       done: sql<number>`coalesce(sum(case when ${listMembers.done} = 1 then 1 else 0 end),0)`,
     })
     .from(listMembers)
+    .innerJoin(contacts, callableContact)
     .where(eq(listMembers.listId, listId));
 
-  const [next] = await db
-    .select({ m: listMembers, c: contacts })
-    .from(listMembers)
-    .innerJoin(contacts, eq(listMembers.contactId, contacts.id))
-    .where(and(eq(listMembers.listId, listId), eq(listMembers.done, false)))
-    .orderBy(listMembers.position)
-    .limit(1);
+  const [next] = await nextListCall(listId);
 
   if (!next) {
     return (
