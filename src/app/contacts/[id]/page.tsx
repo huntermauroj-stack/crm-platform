@@ -64,6 +64,7 @@ export default async function ContactPage({ params }: PageProps<"/contacts/[id]"
 
   const openTasks = taskRows.filter((t) => !t.completedAt);
   const phone = contact.mobile ?? contact.phone;
+  const doNotContact = contact.status === "do_not_contact";
   const calls = acts.filter((a) => a.type === "call").length;
 
   return (
@@ -92,7 +93,8 @@ export default async function ContactPage({ params }: PageProps<"/contacts/[id]"
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {phone && (
+          {doNotContact && phone && <span className="text-sm text-zinc-300">{phone}</span>}
+          {phone && !doNotContact && (
             <a
               href={telHref(phone)}
               className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-600"
@@ -100,7 +102,7 @@ export default async function ContactPage({ params }: PageProps<"/contacts/[id]"
               <Icon name="phone" /> {phone}
             </a>
           )}
-          {contact.mobile && contact.phone && contact.mobile !== contact.phone && (
+          {!doNotContact && contact.mobile && contact.phone && contact.mobile !== contact.phone && (
             <a href={telHref(contact.phone)} className="rounded-lg px-3 py-2 text-sm text-zinc-300 ring-1 ring-ink-600 hover:bg-ink-800">
               Office: {contact.phone}
             </a>
@@ -116,6 +118,7 @@ export default async function ContactPage({ params }: PageProps<"/contacts/[id]"
       <div className="-mt-3 mb-6 flex justify-end">
         <GoogleQuickActions
           contactId={id}
+          doNotContact={doNotContact}
           firstName={contact.firstName}
           fullName={fullName(contact)}
           company={company?.name ?? null}

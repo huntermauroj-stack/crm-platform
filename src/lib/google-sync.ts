@@ -5,10 +5,9 @@ import { logActivity } from "./agent-feed";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { activities, contacts, tasks, type ContactStatus } from "@/db/schema";
-import { readConfig, writeConfig } from "./config";
-import { gfetch, googleAccount, googleClient } from "./google";
+import { readConfig, writeConfig, type GoogleSyncPart, type GoogleSyncProgress } from "./config";
+import { gfetch, googleAccount, googleClient, googleItems } from "./google";
 
-type GmailList = { messages?: { id: string }[]; nextPageToken?: string };
 type GmailMessage = {
   id: string;
   threadId: string;
@@ -30,6 +29,7 @@ type CalEvent = {
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 const MAX_MESSAGES = 400;
+const SYNC_INTERVAL = 15 * 60_000;
 
 function addresses(v: string | undefined) {
   if (!v) return [];
@@ -60,64 +60,58 @@ async function touch(contactId: number, at: Date) {
 }
 
 /** Pulls emails to and from your contacts into their timelines. */
-async function syncGmail(sinceDays: number) {
+async function syncGmail(progress: GoogleSyncProgress) {
   const map = await contactEmailMap();
-  if (!map.size) return 0;
+  if (!map.size) return;
   const me = googleAccount()?.email?.toLowerCase();
   const emails = [...map.keys()];
-  let added = 0;
   let fetched = 0;
   const seen = await syncedGmailIds();
 
   // Gmail search is limited in length, so ask about contacts in chunks.
-  for (let i = 0; i < emails.length && fetched < MAX_MESSAGES; i += 20) {
+  for (let i = progress.index ?? 0; i < emails.length; i += 20) {
+    if (fetched >= MAX_MESSAGES) throw new Error("Message limit reached, more contacts pending");
     const chunk = emails.slice(i, i + 20);
-    const q = `newer_than:${sinceDays}d {${chunk.map((e) => `from:${e} to:${e} cc:${e}`).join(" ")}}`;
-    let pageToken: string | undefined;
-    do {
-      const p = new URLSearchParams({ q, maxResults: "100" });
-      if (pageToken) p.set("pageToken", pageToken);
-      const list = await gfetch<GmailList>(`${GMAIL}/messages?${p}`);
-      pageToken = list.nextPageToken;
-      const ids = (list.messages ?? []).map((m) => m.id);
-      for (const id of ids) {
-        if (seen.has(id) || fetched >= MAX_MESSAGES) continue;
-        seen.add(id);
-        fetched++;
-        const m = await gfetch<GmailMessage>(
-          `${GMAIL}/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject`,
-        );
-        const h = Object.fromEntries((m.payload?.headers ?? []).map((x) => [x.name.toLowerCase(), x.value]));
-        const from = addresses(h.from);
-        const others = [...from, ...addresses(h.to), ...addresses(h.cc)].filter((a) => a !== me);
-        const at = new Date(Number(m.internalDate ?? Date.now()));
-        const outgoing = me ? from.includes(me) : false;
-        for (const addr of new Set(others)) {
-          const c = map.get(addr);
-          if (!c) continue;
-          const externalId = `gmail:${id}:${c.id}`;
-          const res = await db
-            .insert(activities)
-            .values({
-              type: "email",
-              contactId: c.id,
-              companyId: c.companyId,
-              subject: `${outgoing ? "Sent" : "Received"}: ${h.subject || "(no subject)"}`,
-              body: m.snippet ? decodeEntities(m.snippet) : null,
-              occurredAt: at,
-              externalId,
-            })
-            .onConflictDoNothing()
-            .returning({ id: activities.id });
-          if (res.length) {
-            added++;
-            await touch(c.id, at);
-          }
+    const q = `newer_than:${progress.days}d {${chunk.map((e) => `from:${e} to:${e} cc:${e}`).join(" ")}}`;
+    const url = `${GMAIL}/messages?${new URLSearchParams({ q, maxResults: "100" })}`;
+    for await (const { id } of googleItems<{ id: string }>(url, "messages", progress)) {
+      if (seen.has(id)) continue;
+      if (fetched >= MAX_MESSAGES) throw new Error("Message limit reached, more messages pending");
+      seen.add(id);
+      fetched++;
+      const m = await gfetch<GmailMessage>(
+        `${GMAIL}/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject`,
+      );
+      const h = Object.fromEntries((m.payload?.headers ?? []).map((x) => [x.name.toLowerCase(), x.value]));
+      const from = addresses(h.from);
+      const others = [...from, ...addresses(h.to), ...addresses(h.cc)].filter((a) => a !== me);
+      const at = new Date(Number(m.internalDate ?? Date.now()));
+      const outgoing = me ? from.includes(me) : false;
+      for (const addr of new Set(others)) {
+        const c = map.get(addr);
+        if (!c) continue;
+        const externalId = `gmail:${id}:${c.id}`;
+        const res = await db
+          .insert(activities)
+          .values({
+            type: "email",
+            contactId: c.id,
+            companyId: c.companyId,
+            subject: `${outgoing ? "Sent" : "Received"}: ${h.subject || "(no subject)"}`,
+            body: m.snippet ? decodeEntities(m.snippet) : null,
+            occurredAt: at,
+            externalId,
+          })
+          .onConflictDoNothing()
+          .returning({ id: activities.id });
+        if (res.length) {
+          progress.added++;
+          await touch(c.id, at);
         }
       }
-    } while (pageToken && fetched < MAX_MESSAGES);
+    }
+    progress.index = i + 20;
   }
-  return added;
 }
 
 /**
@@ -135,16 +129,22 @@ const BLAST_LABELS: { label: string; status: ContactStatus | null; note: string;
   { label: "Pre-launch/Needs Hunter", status: null, note: "Reply needs you (flagged by the reply assistant)" },
 ];
 
-export async function syncBlastLabels(sinceDays: number, get: <T>(url: string) => Promise<T> = gfetch) {
+export async function syncBlastLabels(
+  sinceDays: number,
+  get: <T>(url: string) => Promise<T> = gfetch,
+  progress: GoogleSyncProgress = { startedAt: Date.now(), days: sinceDays, added: 0 },
+) {
   const map = await contactEmailMap();
   if (!map.size) return 0;
-  let applied = 0;
-  for (const rule of BLAST_LABELS) {
+  for (let i = progress.index ?? 0; i < BLAST_LABELS.length; i++) {
+    const rule = BLAST_LABELS[i];
     const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     const oldName = rule.label.replace(/^Pre-launch\//, "Blast/");
     const q = `{label:${slug(rule.label)} label:${slug(oldName)}} newer_than:${sinceDays}d`;
-    const list = await get<GmailList>(`${GMAIL}/messages?${new URLSearchParams({ q, maxResults: "100" })}`);
-    for (const { id } of list.messages ?? []) {
+    const url = `${GMAIL}/messages?${new URLSearchParams({ q, maxResults: "100" })}`;
+    for await (const { id } of googleItems<{ id: string }>(url, "messages", progress, get)) {
+      const externalId = `blastlabel:${id}:${rule.label}`;
+      if (await db.query.activities.findFirst({ where: eq(activities.externalId, externalId) })) continue;
       const m = await get<GmailMessage>(`${GMAIL}/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`);
       const h = Object.fromEntries((m.payload?.headers ?? []).map((x) => [x.name.toLowerCase(), x.value]));
       const c = addresses(h.from).map((a) => map.get(a)).find(Boolean);
@@ -158,12 +158,12 @@ export async function syncBlastLabels(sinceDays: number, get: <T>(url: string) =
           subject: `Pre-launch email: ${rule.note}`,
           body: m.snippet ? decodeEntities(m.snippet) : null,
           occurredAt: new Date(Number(m.internalDate ?? Date.now())),
-          externalId: `blastlabel:${id}:${rule.label}`,
+          externalId,
         })
         .onConflictDoNothing()
         .returning({ id: activities.id });
       if (!res.length) continue;
-      applied++;
+      progress.added++;
       if (!rule.status) continue;
       const [cur] = await db.select({ status: contacts.status }).from(contacts).where(eq(contacts.id, c.id));
       if (!cur || cur.status === "do_not_contact" || cur.status === "client") continue;
@@ -172,8 +172,9 @@ export async function syncBlastLabels(sinceDays: number, get: <T>(url: string) =
       await logChange({ actor: "sync", actorName: "Gmail labels", entity: "contact", entityId: c.id, label: h.from ?? null, field: "status", before: cur.status, after: rule.status });
       await fireAutomations({ trigger: "contact_status", value: rule.status, contactId: c.id });
     }
+    progress.index = i + 1;
   }
-  return applied;
+  return progress.added;
 }
 
 function decodeEntities(s: string) {
@@ -186,20 +187,19 @@ function decodeEntities(s: string) {
 }
 
 /** Pulls calendar events with your contacts as guests: past ones onto the timeline, upcoming ones into Tasks. */
-async function syncCalendar() {
+async function syncCalendar(progress: GoogleSyncProgress) {
   const map = await contactEmailMap();
-  if (!map.size) return 0;
+  if (!map.size) return;
   const now = Date.now();
   const p = new URLSearchParams({
-    timeMin: new Date(now - 60 * 86_400_000).toISOString(),
-    timeMax: new Date(now + 90 * 86_400_000).toISOString(),
+    timeMin: new Date(progress.startedAt - 60 * 86_400_000).toISOString(),
+    timeMax: new Date(progress.startedAt + 90 * 86_400_000).toISOString(),
     singleEvents: "true",
     orderBy: "startTime",
     maxResults: "250",
   });
-  const { items = [] } = await gfetch<{ items?: CalEvent[] }>(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${p}`);
-  let added = 0;
-  for (const ev of items) {
+  const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?${p}`;
+  for await (const ev of googleItems<CalEvent>(url, "items", progress)) {
     if (ev.status === "cancelled") continue;
     const startStr = ev.start?.dateTime ?? ev.start?.date;
     if (!startStr) continue;
@@ -225,7 +225,7 @@ async function syncCalendar() {
         })
         .onConflictDoNothing()
         .returning({ id: activities.id });
-      if (res.length) added++;
+      if (res.length) progress.added++;
       if (start.getTime() > now) {
         await db
           .insert(tasks)
@@ -240,7 +240,6 @@ async function syncCalendar() {
       }
     }
   }
-  return added;
 }
 
 let running: Promise<{ emails: number; meetings: number }> | null = null;
@@ -254,15 +253,43 @@ export function syncGoogle(): Promise<{ emails: number; meetings: number }> {
   if (running) return running;
   running = (async () => {
     const last = readConfig().googleLastSync;
-    // First sync looks back 90 days; later ones overlap the last run by a day.
-    const sinceDays = last && !last.error ? Math.max(2, Math.ceil((Date.now() - last.at) / 86_400_000) + 1) : 90;
+    const now = Date.now();
+    const parts: Partial<Record<GoogleSyncPart, GoogleSyncProgress>> = last?.parts ?? {};
+    const errors: string[] = [];
+
+    async function run(name: GoogleSyncPart, sync: (progress: GoogleSyncProgress) => Promise<unknown>) {
+      let progress = parts[name];
+      // Skip completed work on retry, but keep healthy sources current on the next timer tick.
+      if (progress?.done && now - progress.startedAt < SYNC_INTERVAL) return 0;
+      // Keep the original query for a continuation. A fresh search must cover time spent offline.
+      if (!progress || progress.done || (!progress.pageToken && !progress.index && !progress.added)) {
+        const since = progress?.done ? progress.startedAt : last?.at;
+        const days = since ? Math.max(2, Math.ceil((now - since) / 86_400_000) + 1) : 90;
+        progress = {
+          startedAt: now,
+          days: name === "Gmail" ? Math.min(days, 365) : Math.min(Math.max(days, 14), 60),
+          added: 0,
+        };
+        parts[name] = progress;
+      }
+      const before = progress.added;
+      try {
+        await sync(progress);
+        progress.done = true;
+      } catch (e) {
+        errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      return progress.added - before;
+    }
+
     try {
-      const emails = await syncGmail(Math.min(sinceDays, 365));
-      const meetings = await syncCalendar();
-      // Optional: a failure here (for example no Pre-launch/ labels yet) must not fail the sync.
-      const { syncFormSubmissions } = await import("./form-intake");
-      await syncFormSubmissions(Math.min(Math.max(sinceDays, 14), 60)).catch((e) => console.error("Form intake failed", e));
-      const labeled = await syncBlastLabels(Math.min(Math.max(sinceDays, 14), 60)).catch(() => 0);
+      const emails = await run("Gmail", syncGmail);
+      const meetings = await run("Calendar", syncCalendar);
+      await run("Forms", async (progress) => {
+        const { syncFormSubmissions } = await import("./form-intake");
+        await syncFormSubmissions(progress.days, progress);
+      });
+      const labeled = await run("Labels", (progress) => syncBlastLabels(progress.days, gfetch, progress));
       if (emails || meetings || labeled)
         await logActivity({
           department: "Sales Support",
@@ -274,15 +301,20 @@ export function syncGoogle(): Promise<{ emails: number; meetings: number }> {
           ]
             .filter(Boolean)
             .join(", "),
-          result: "Synced",
+          result: errors.length ? "Partial sync" : "Synced",
+          status: errors.length ? "problem" : "done",
           link: "/emails",
         });
-      writeConfig({ googleLastSync: { at: Date.now(), emails, meetings } });
-      return { emails, meetings };
-    } catch (e) {
-      const error = e instanceof Error ? e.message : String(e);
-      writeConfig({ googleLastSync: { at: last?.at ?? 0, emails: 0, meetings: 0, error } });
-      throw e;
+      const counts = { emails: parts.Gmail!.added, meetings: parts.Calendar!.added };
+      if (errors.length) {
+        const error = errors.join(", ");
+        writeConfig({ googleLastSync: { at: last?.at ?? 0, ...counts, error, parts } });
+        throw new Error(error);
+      }
+      // A resumed search may have started days ago. Leave its newer results for the next overlap.
+      const at = Math.min(...Object.values(parts).map((part) => part?.startedAt ?? now));
+      writeConfig({ googleLastSync: { at, ...counts } });
+      return counts;
     } finally {
       running = null;
     }
@@ -298,5 +330,5 @@ export function startGoogleSyncTimer() {
     if (googleReady()) syncGoogle().catch(() => {});
   };
   setTimeout(tick, 20_000);
-  g.__googleSyncTimer = setInterval(tick, 15 * 60_000);
+  g.__googleSyncTimer = setInterval(tick, SYNC_INTERVAL);
 }
