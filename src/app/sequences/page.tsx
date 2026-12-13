@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { contacts, lists, sequenceEnrollments, sequences } from "@/db/schema";
 import { parseSteps } from "@/lib/sequence-defs";
@@ -21,14 +21,17 @@ const STATUS: Record<string, string> = {
 };
 
 export default async function SequencesPage() {
+  const recent = db.select({ id: sequenceEnrollments.id }).from(sequenceEnrollments).orderBy(desc(sequenceEnrollments.startedAt)).limit(500);
+  // A send awaiting review has an error but no end date. Keep it visible even on older enrollments.
+  const needsReview = and(eq(sequenceEnrollments.status, "error"), isNull(sequenceEnrollments.endedAt), isNotNull(sequenceEnrollments.lastError));
   const [seqs, enrolls, listRows, countRows] = await Promise.all([
     db.select().from(sequences).orderBy(sequences.id),
     db
       .select({ e: sequenceEnrollments, firstName: contacts.firstName, lastName: contacts.lastName })
       .from(sequenceEnrollments)
       .innerJoin(contacts, eq(contacts.id, sequenceEnrollments.contactId))
-      .orderBy(desc(sequenceEnrollments.startedAt))
-      .limit(500),
+      .where(or(inArray(sequenceEnrollments.id, recent), needsReview))
+      .orderBy(desc(sequenceEnrollments.startedAt)),
     db.select({ id: lists.id, name: lists.name }).from(lists).orderBy(lists.name),
     db
       .select({ sequenceId: sequenceEnrollments.sequenceId, status: sequenceEnrollments.status, n: sql<number>`count(*)` })
@@ -156,7 +159,7 @@ export default async function SequencesPage() {
                           </span>
                           {e.lastError && <span className="text-rose-300">{e.lastError}</span>}
                           <span className="flex-1" />
-                          {e.status === "active" && (
+                          {(e.status === "active" || (e.status === "error" && !e.endedAt && e.lastError)) && (
                             <form action={stopEnrollment.bind(null, e.id)}>
                               <button className={cx("text-zinc-500 hover:text-rose-300")}>Stop</button>
                             </form>

@@ -139,12 +139,30 @@ export async function disconnectGoogle() {
   }
 }
 
+export class GoogleRequestNotSent extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+  }
+}
+
+const CONNECT_ERRORS = new Set([
+  "ENOTFOUND", "EAI_AGAIN", "EAI_FAIL", "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN", "UND_ERR_CONNECT_TIMEOUT",
+]);
+
 /** Authenticated call to a Google REST API. */
 export async function gfetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const token = await accessToken();
+  const token = await accessToken().catch((err) => {
+    throw new GoogleRequestNotSent(err);
+  });
   const res = await fetch(url, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init?.headers ?? {}) },
+  }).catch((err: unknown) => {
+    // Node fetch wraps DNS and connect failures in cause. A generic timeout or reset may follow a send.
+    const failure = err as { code?: string; cause?: { code?: string } };
+    const code = failure?.cause?.code ?? failure?.code;
+    if (code && CONNECT_ERRORS.has(code)) throw new GoogleRequestNotSent(err);
+    throw err;
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
