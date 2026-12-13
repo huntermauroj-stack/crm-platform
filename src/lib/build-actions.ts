@@ -3,12 +3,12 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { builds, projects } from "@/db/schema";
-import { cancelBuild, checkAstra, enqueueBuild, newBuildFolder } from "./builds";
+import { cancelBuild, checkAstra, enqueueBuild, newBuildFolder, waitForBuildStop } from "./builds";
 import { writeConfig } from "./config";
 import { isLocalRequest } from "./phone-access";
 
@@ -47,7 +47,10 @@ export async function startBuild(fd: FormData) {
 export async function retryBuild(id: number) {
   const [b] = await db.select().from(builds).where(eq(builds.id, id));
   if (!b || b.status === "queued" || b.status === "running") return;
-  await db.update(builds).set({ status: "queued", progress: null, error: null, finishedAt: null }).where(eq(builds.id, id));
+  if (b.status === "cancelled") await waitForBuildStop(id);
+  const [queued] = await db.update(builds).set({ status: "queued", progress: null, error: null, finishedAt: null })
+    .where(and(eq(builds.id, id), eq(builds.status, b.status))).returning({ id: builds.id });
+  if (!queued) return;
   enqueueBuild(id);
   refresh();
 }
