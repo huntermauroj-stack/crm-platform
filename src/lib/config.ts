@@ -2,6 +2,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { DATA_DIR } from "@/db";
+import { writeConfigJson } from "./config-file";
 
 export type GoogleTokens = { accessToken: string; refreshToken: string; expiresAt: number; email?: string; scope?: string };
 
@@ -91,17 +92,9 @@ export function writeConfig(patch: Partial<AppConfig>) {
 
 export function writeConfigFile(next: object) {
   const f = file();
-  fs.mkdirSync(path.dirname(f), { recursive: true });
-  if (parse(f)) fs.copyFileSync(f, `${f}.bak`);
-  const tmp = `${f}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
-  try {
-    fs.renameSync(tmp, f);
-  } catch {
-    // Windows can refuse the swap while another process has the file open; fall back to a plain copy.
-    fs.copyFileSync(tmp, f);
-    fs.rmSync(tmp, { force: true });
-  }
+  writeConfigJson(f, next, (backup) => {
+    if (parse(f)) backup();
+  });
 }
 
 /** API key saved in Settings wins over the ANTHROPIC_API_KEY environment variable. */

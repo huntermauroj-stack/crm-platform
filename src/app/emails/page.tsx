@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { and, desc, eq, inArray, like, or, type SQL } from "drizzle-orm";
 import { db } from "@/db";
+import { contactTableQuery } from "@/lib/queries";
 import { activities, companies, contacts, lists } from "@/db/schema";
 import { googleAccount } from "@/lib/google";
 import { googleReady } from "@/lib/google-sync";
@@ -26,26 +27,7 @@ type Tab = (typeof TABS)[number]["id"];
 
 async function contactRows(ids: number[]) {
   if (!ids.length) return [];
-  const rows = await db
-    .select({
-      id: contacts.id,
-      firstName: contacts.firstName,
-      lastName: contacts.lastName,
-      title: contacts.title,
-      email: contacts.email,
-      phone: contacts.phone,
-      mobile: contacts.mobile,
-      status: contacts.status,
-      tags: contacts.tags,
-      leadScore: contacts.leadScore,
-      lastContactedAt: contacts.lastContactedAt,
-      nextFollowUpAt: contacts.nextFollowUpAt,
-      companyId: contacts.companyId,
-      companyName: companies.name,
-    })
-    .from(contacts)
-    .leftJoin(companies, eq(contacts.companyId, companies.id))
-    .where(inArray(contacts.id, ids));
+  const rows = await contactTableQuery().where(inArray(contacts.id, ids));
   const pos = new Map(ids.map((id, i) => [id, i]));
   return rows.sort((a, b) => pos.get(a.id)! - pos.get(b.id)!);
 }
