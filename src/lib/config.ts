@@ -4,6 +4,15 @@ import path from "node:path";
 import { DATA_DIR } from "@/db";
 
 export type GoogleTokens = { accessToken: string; refreshToken: string; expiresAt: number; email?: string; scope?: string };
+export type GoogleSyncPart = "Gmail" | "Calendar" | "Forms" | "Labels";
+export type GoogleSyncProgress = {
+  startedAt: number;
+  days: number;
+  added: number;
+  index?: number;
+  pageToken?: string;
+  done?: boolean;
+};
 
 export type OpportunityIdea = {
   name: string;
@@ -24,7 +33,13 @@ type AppConfig = {
   google?: GoogleTokens;
   /** In-flight sign-in: PKCE verifier and redirect URI, keyed by the state value. */
   googlePending?: { state: string; verifier: string; redirectUri: string; createdAt: number };
-  googleLastSync?: { at: number; emails: number; meetings: number; error?: string };
+  googleLastSync?: {
+    at: number;
+    emails: number;
+    meetings: number;
+    error?: string;
+    parts?: Partial<Record<GoogleSyncPart, GoogleSyncProgress>>;
+  };
   emailTemplatesSeeded?: boolean;
   /** Most emails Rapport will send through Gmail in one day (bulk sends stop there). */
   emailDailyLimit?: number;
