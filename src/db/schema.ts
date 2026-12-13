@@ -213,7 +213,6 @@ export type Deal = typeof deals.$inferSelect;
 export type Activity = typeof activities.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type List = typeof lists.$inferSelect;
-export type ListMember = typeof listMembers.$inferSelect;
 export type Recording = typeof recordings.$inferSelect;
 
 /** Saved email templates. Merge fields: {first} {name} {company} {preview} {website} {issue}. */
@@ -286,7 +285,6 @@ export const automationRuns = sqliteTable(
 );
 
 export type AutomationRule = typeof automationRules.$inferSelect;
-export type AutomationRun = typeof automationRuns.$inferSelect;
 
 /** Who changed what: you, an automation rule, Gmail sync, or an agent. Status and stage changes can be undone. */
 export const changeLog = sqliteTable(
@@ -485,7 +483,6 @@ export const timeEntries = sqliteTable(
   (t) => [index("time_entries_worked_idx").on(t.workedAt)],
 );
 
-export type Subscription = typeof subscriptions.$inferSelect;
 export type Payment = typeof payments.$inferSelect;
 /** Google + AI visibility scorecards: 15 checks across 5 areas, run automatically from public info. */
 export const scorecards = sqliteTable("scorecards", {
@@ -506,7 +503,6 @@ export const scorecards = sqliteTable("scorecards", {
 export type Scorecard = typeof scorecards.$inferSelect;
 export type Site = typeof sites.$inferSelect;
 export type Project = typeof projects.$inferSelect;
-export type ProjectStep = typeof projectSteps.$inferSelect;
 export type Sequence = typeof sequences.$inferSelect;
 export type SequenceEnrollment = typeof sequenceEnrollments.$inferSelect;
 export type SavedView = typeof savedViews.$inferSelect;
@@ -553,7 +549,6 @@ export const approvals = sqliteTable(
   (t) => [index("approvals_status_idx").on(t.status), uniqueIndex("approvals_ext_idx").on(t.externalId)],
 );
 
-export type AgentActivity = typeof agentActivity.$inferSelect;
 export type Approval = typeof approvals.$inferSelect;
 
 /** Messages Hunter sends to Claude (the project manager) or a department from the Team page. */

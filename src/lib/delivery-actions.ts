@@ -37,11 +37,6 @@ export async function addStep(projectId: number, stage: ProjectStage, fd: FormDa
   refresh();
 }
 
-export async function removeStep(id: number) {
-  await db.delete(projectSteps).where(eq(projectSteps.id, id));
-  refresh();
-}
-
 /** Moves a project to another stage. Going live needs your OK first. */
 export async function moveProject(id: number, stage: ProjectStage) {
   const p = await db.query.projects.findFirst({ where: eq(projects.id, id) });
@@ -59,12 +54,6 @@ export async function approveGoLive(id: number) {
   await db.update(projects).set({ approvedAt, updatedAt: new Date() }).where(eq(projects.id, id));
   if (approvedAt) await db.update(projectSteps).set({ doneAt: approvedAt }).where(and(eq(projectSteps.projectId, id), eq(projectSteps.title, "Your OK to launch")));
   await logChange({ entity: "project", entityId: id, label: p.name, field: approvedAt ? "approved to go live" : "approval removed" });
-  refresh();
-}
-
-export async function saveProjectLinks(id: number, fd: FormData) {
-  const v = (k: string) => String(fd.get(k) ?? "").trim() || null;
-  await db.update(projects).set({ previewUrl: v("previewUrl"), liveUrl: v("liveUrl"), notes: v("notes"), updatedAt: new Date() }).where(eq(projects.id, id));
   refresh();
 }
 

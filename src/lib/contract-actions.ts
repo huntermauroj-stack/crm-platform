@@ -94,11 +94,6 @@ export async function saveContract(id: number, input: { title: string; plan: str
   refresh();
 }
 
-export async function resetContractText(id: number) {
-  await db.update(contracts).set({ body: DEFAULT_CONTRACT_TEXT, updatedAt: new Date() }).where(eq(contracts.id, id));
-  refresh();
-}
-
 /** Emails the contract PDF from your Gmail and marks it sent. */
 export async function sendContract(id: number, input: { to: string; subject: string; message: string }) {
   const c = await db.query.contracts.findFirst({ where: eq(contracts.id, id) });
