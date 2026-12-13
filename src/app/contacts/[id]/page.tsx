@@ -308,7 +308,7 @@ export default async function ContactPage({ params }: PageProps<"/contacts/[id]"
             </div>
           </Card>
 
-          <Card title="Call lists">
+          <Card title="Lists">
             {memberships.length > 0 ? (
               <ul className="divide-y divide-ink-700/60 border-b border-ink-700">
                 {memberships.map((m) => (

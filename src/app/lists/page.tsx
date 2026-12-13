@@ -8,7 +8,7 @@ import { Button, Card, Empty, Field, Input, LinkButton, PageHeader, Textarea } f
 import { Icon } from "@/components/icons";
 import { date } from "@/lib/format";
 
-export const metadata = { title: "Call lists" };
+export const metadata = { title: "Lists" };
 
 export default async function ListsPage() {
   const rows = await db
@@ -31,7 +31,7 @@ export default async function ListsPage() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title="Call lists" subtitle="Group prospects into lists, then work through them one call at a time." />
+      <PageHeader title="Lists" subtitle="Group prospects into lists, then work through them one call at a time." />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-3 lg:col-span-2">
           {rows.length ? (

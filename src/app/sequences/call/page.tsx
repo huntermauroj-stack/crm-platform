@@ -31,7 +31,7 @@ async function loadQueue(q: string, skip: number[]): Promise<Queue | null> {
     const list = await db.query.lists.findFirst({ where: eq(lists.id, listId) });
     if (!list) return null;
     const rows = await listCallIds(listId, notSkipped);
-    return { label: `Call list: ${list.name}`, back: `/lists/${listId}`, listId, ids: rows.map((r) => r.id) };
+    return { label: `List: ${list.name}`, back: `/lists/${listId}`, listId, ids: rows.map((r) => r.id) };
   }
   if (q.startsWith("seq:")) {
     const seqId = Number(q.slice(4));
