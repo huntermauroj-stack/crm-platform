@@ -15,21 +15,19 @@ async function loadSignatureCheck() {
   const { driveDownload, driveFilesIn, googleAccount } = await import("./google");
   if (!googleAccount()) return null;
   const known = new Set<string>();
-  const pendingByFolder = new Map<string, number>();
   const rows = await db
     .select({
       original: contracts.driveFileId, signed: contracts.signedFileId, folder: contracts.driveFolderId,
       status: contracts.status, method: contracts.signMethod,
     })
     .from(contracts);
-  for (const { original, signed, folder, status, method } of rows) {
+  for (const { original, signed } of rows) {
     if (original) known.add(original);
     if (signed) known.add(signed);
-    // Even a pending contract missing its original ID counts against the single-file fallback.
-    if (folder && status === "sent" && method === "google_esign") pendingByFolder.set(folder, (pendingByFolder.get(folder) ?? 0) + 1);
   }
+  const pending = rows.filter((r) => r.status === "sent" && r.method === "google_esign");
   const folders = new Map<string, ReturnType<typeof driveFilesIn>>();
-  return { known, pendingByFolder, folders, driveFilesIn, driveDownload };
+  return { known, pending, folders, driveFilesIn, driveDownload };
 }
 
 export async function checkGoogleSignature(id: number): Promise<{ signed: boolean; error?: string }> {
@@ -37,17 +35,25 @@ export async function checkGoogleSignature(id: number): Promise<{ signed: boolea
   return c ? checkContract(c) : { signed: false };
 }
 
-/**
- * Google eSignature has no API, but when everyone signs it saves the signed PDF in the same Drive folder as the original.
- * So: look in that folder for a new PDF named like ours, download it, and mark the contract signed.
- */
+function pdfStem(name: string) {
+  return name.replace(/\.pdf$/i, "").toLowerCase();
+}
+
+// Require the entire agreement name. Google lets the sender edit the title, so leave other titles for manual review.
+function copyKind(name: string, base: string) {
+  if (name === `signed ${base}` || name === `${base} (signed)` || name === `${base} - signed`) return "signed";
+  // US request titles look like "Agreement.pdf - 6/18/25, 9:03 AM", sometimes with a final .pdf.
+  const timestamp = /^(?:\.pdf)? - \d{1,2}\/\d{1,2}\/\d{2}(?:\d{2})?, \d{1,2}:\d{2}\s[ap]m$/;
+  if (name.startsWith(base) && timestamp.test(name.slice(base.length))) return "request";
+}
+
 async function checkContract(c: Contract, batch?: Awaited<ReturnType<typeof loadSignatureCheck>>) {
   if (c.status !== "sent" || c.signMethod !== "google_esign" || !c.driveFolderId || !c.driveFileId) return { signed: c.status === "signed" };
   const { id, driveFolderId } = c;
   try {
     const check = batch ?? (await loadSignatureCheck());
     if (!check) return { signed: false };
-    const { known, pendingByFolder, folders, driveFilesIn, driveDownload } = check;
+    const { known, pending, folders, driveFilesIn, driveDownload } = check;
     // Cache the promise so a failed listing is only attempted once per check too.
     let listing = folders.get(driveFolderId);
     if (!listing) {
@@ -55,15 +61,28 @@ async function checkContract(c: Contract, batch?: Awaited<ReturnType<typeof load
       folders.set(driveFolderId, listing);
     }
     const files = await listing;
-    const original = files.find((f) => f.id === c.driveFileId);
-    const base = (original?.name ?? "").replace(/\.pdf$/i, "").toLowerCase();
-    const sentAt = c.sentAt?.getTime() ?? 0;
-    const fresh = files.filter((f) => !known.has(f.id) && new Date(f.createdTime).getTime() > sentAt);
-    const pendingHere = pendingByFolder.get(driveFolderId) ?? 0;
-    const signed =
-      fresh.find((f) => base && f.name.toLowerCase().includes(base.slice(0, 40))) ?? (fresh.length === 1 && pendingHere === 1 ? fresh[0] : undefined);
-    if (!signed) return { signed: false };
+    const names = new Map(files.map((f) => [f.id, pdfStem(f.name)]));
+    const base = names.get(c.driveFileId);
+    const sentAt = c.sentAt?.getTime();
+    if (!base?.trim() || sentAt === undefined) return { signed: false };
+    const matches = files.filter((f) =>
+      !known.has(f.id) && new Date(f.createdTime).getTime() > sentAt && copyKind(pdfStem(f.name), base),
+    );
+    if (matches.length !== 1) return { signed: false };
+    const [signed] = matches;
+    const name = pdfStem(signed.name);
+    // Check both directions, even when the user checks just one contract.
+    const owners = pending.filter((p) => {
+      const other = p.folder === driveFolderId && p.original && names.get(p.original);
+      return other && copyKind(name, other);
+    });
+    if (owners.length !== 1 || owners[0].original !== c.driveFileId) return { signed: false };
     const pdf = await driveDownload(signed.id);
+    // Drive also creates a PDF at request time. A populated signature byte range is a heuristic for completion.
+    if (copyKind(name, base) === "request") {
+      const byteRange = /\/ByteRange\s*\[\s*0\s+[1-9]\d*\s+[1-9]\d*\s+[1-9]\d*\s*\]/;
+      if (!byteRange.test(pdf.toString("latin1"))) return { signed: false };
+    }
     fs.mkdirSync(path.dirname(signedCopyPath(id)), { recursive: true });
     fs.writeFileSync(signedCopyPath(id), pdf);
     await finalizeSigned(c, {
@@ -71,7 +90,6 @@ async function checkContract(c: Contract, batch?: Awaited<ReturnType<typeof load
       // The file is claimed as soon as the contract is saved, even if a follow-up fails.
       onSigned() {
         known.add(signed.id);
-        pendingByFolder.set(driveFolderId, pendingHere - 1);
       },
     });
     return { signed: true };

@@ -37,7 +37,7 @@ function mockDrive(t: TestContext, folders: Record<string, ReturnType<typeof pdf
   return { listed, downloaded };
 }
 
-test("a shared listing excludes known PDFs and updates both claims and pending counts before the next match", async (t) => {
+test("a shared listing excludes known PDFs and matches each agreement to its own copy", async (t) => {
   await db.insert(contracts).values([
     { ...pending, driveFileId: "a" },
     { ...pending, driveFileId: "b" },
@@ -45,10 +45,10 @@ test("a shared listing excludes known PDFs and updates both claims and pending c
   ]);
   const { listed, downloaded } = mockDrive(t, {
     shared: [
-      pdf("a", "Agreement.pdf"), pdf("b", "Agreement.pdf"),
+      pdf("a", "Agreement.pdf"), pdf("b", "Renewal.pdf"),
       pdf("old", "Agreement.pdf"), pdf("claimed", "Signed Agreement.pdf"),
       pdf("early", "Signed Agreement.pdf", sentAt.toISOString()),
-      pdf("first", "SIGNED AGREEMENT.pdf"), pdf("second", "Renamed.pdf"),
+      pdf("first", "SIGNED AGREEMENT.pdf"), pdf("second", "Signed Renewal.pdf"),
     ],
   });
 
@@ -77,7 +77,7 @@ test("one listing per folder per check, including failures, with fixed database 
   assert.match((await checkGoogleSignature(failed.id)).error ?? "", /503/);
 });
 
-test("a pending contract without an original ID still prevents the single-file fallback in its folder", async (t) => {
+test("a missing original stays pending while a matching copy in a separate folder is signed", async (t) => {
   await db.insert(contracts).values([
     { ...pending, driveFileId: "a" },
     { ...pending, driveFileId: null },
@@ -85,7 +85,7 @@ test("a pending contract without an original ID still prevents the single-file f
   ]);
   const { downloaded } = mockDrive(t, {
     shared: [pdf("ambiguous", "Renamed.pdf")],
-    separate: [pdf("only", "Renamed.pdf")],
+    separate: [pdf("b", "Agreement.pdf"), pdf("only", "Signed Agreement.pdf")],
   });
 
   assert.equal(await checkAllGoogleSignatures(), 1);
@@ -95,7 +95,7 @@ test("a pending contract without an original ID still prevents the single-file f
 test("a billing failure after saving a signature does not release the PDF for another contract", async (t) => {
   await db.insert(contracts).values([{ ...pending, driveFileId: "a" }, { ...pending, driveFileId: "b" }]);
   const { downloaded } = mockDrive(t, {
-    shared: [pdf("a", "Agreement.pdf"), pdf("b", "Agreement.pdf"), pdf("copy", "Signed Agreement.pdf")],
+    shared: [pdf("a", "Agreement.pdf"), pdf("b", "Renewal.pdf"), pdf("copy", "Signed Agreement.pdf")],
   });
   const insert = db.insert.bind(db);
   t.mock.method(db, "insert", (table: Parameters<typeof db.insert>[0]) => {
