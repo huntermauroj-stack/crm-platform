@@ -12,7 +12,7 @@ test("billing totals all payments since month start but lists only the latest 15
   await db.insert(payments).values({ amount: 100, paidAt: new Date(monthStart.getTime() - 1000) });
 
   const before = renderToStaticMarkup(await BillingPage());
-  assert.match(before.replace(/<[^>]*>/g, ""), /Collected this month\$0\b/);
+  assert.match(before.replace(/<[^>]*>/g, ""), /Collected this month\$0(?!\d)/);
 
   await db.insert(payments).values([
     { amount: 25, kind: "late_fee", paidAt: monthStart },
@@ -23,7 +23,7 @@ test("billing totals all payments since month start but lists only the latest 15
   ]);
 
   const html = renderToStaticMarkup(await BillingPage());
-  assert.match(html.replace(/<[^>]*>/g, ""), /Collected this month\$175\b/);
+  assert.match(html.replace(/<[^>]*>/g, ""), /Collected this month\$175(?!\d)/);
   const recent = html.split("Recent payments")[1].split("</section>")[0];
   assert.equal(recent.match(/<li\b/g)?.length, 15);
   assert.equal(recent.match(/\$10\b/g)?.length, 15);
