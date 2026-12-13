@@ -1,6 +1,6 @@
 "use server";
 
-import { or, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { companies, contacts, CONTACT_STATUSES, lists, type ContactStatus } from "@/db/schema";
@@ -26,11 +26,30 @@ export async function importContacts(
   opts: { source?: string; listId?: number | null; defaultStatus?: ContactStatus; updateExisting?: boolean },
 ): Promise<ImportResult> {
   const companyCache = new Map<string, number>();
+  const companyRows = await db
+    .select({ id: companies.id, key: sql<string>`lower(${companies.name})` })
+    .from(companies)
+    .orderBy(companies.id);
+  for (const c of companyRows) {
+    if (!companyCache.has(c.key)) companyCache.set(c.key, c.id);
+  }
+  const byEmail = new Map<string, Set<number>>();
+  const byLinkedin = new Map<string, Set<number>>();
+  function indexKey(index: Map<string, Set<number>>, id: number, value: string | null, old?: string | null) {
+    if (!value || value === old) return;
+    if (old) index.get(old)?.delete(id);
+    if (!index.has(value)) index.set(value, new Set());
+    index.get(value)!.add(id);
+  }
+
   const result: ImportResult = { created: 0, updated: 0, skipped: 0, addedToList: 0 };
   const ids: number[] = [];
   // Match existing contacts by phone too, since most trade leads have no email.
   const byPhone = new Map<string, number>();
-  for (const c of await db.select({ id: contacts.id, phone: contacts.phone, mobile: contacts.mobile }).from(contacts)) {
+  const keys = { email: contacts.email, linkedinUrl: contacts.linkedinUrl };
+  for (const c of await db.select({ id: contacts.id, phone: contacts.phone, mobile: contacts.mobile, ...keys }).from(contacts)) {
+    indexKey(byEmail, c.id, c.email);
+    indexKey(byLinkedin, c.id, c.linkedinUrl);
     for (const p of [c.phone, c.mobile]) {
       const k = phoneKey(p);
       if (k && !byPhone.has(k)) byPhone.set(k, c.id);
@@ -58,24 +77,16 @@ export async function importContacts(
       const key = r.companyName.toLowerCase();
       companyId = companyCache.get(key) ?? null;
       if (!companyId) {
-        const found = await db
-          .select({ id: companies.id })
-          .from(companies)
-          .where(sql`lower(${companies.name}) = ${key}`)
-          .limit(1);
-        if (found[0]) companyId = found[0].id;
-        else {
-          const [c] = await db
-            .insert(companies)
-            .values({
-              name: r.companyName,
-              domain: r.companyDomain ?? null,
-              industry: r.companyIndustry ?? null,
-              size: r.companySize ?? null,
-            })
-            .returning({ id: companies.id });
-          companyId = c.id;
-        }
+        const [c] = await db
+          .insert(companies)
+          .values({
+            name: r.companyName,
+            domain: r.companyDomain ?? null,
+            industry: r.companyIndustry ?? null,
+            size: r.companySize ?? null,
+          })
+          .returning({ id: companies.id });
+        companyId = c.id;
         companyCache.set(key, companyId);
       }
     }
@@ -94,30 +105,33 @@ export async function importContacts(
       companyId,
     };
 
-    const dupeConds = [];
-    if (values.email) dupeConds.push(eq(contacts.email, values.email));
-    if (values.linkedinUrl) dupeConds.push(eq(contacts.linkedinUrl, values.linkedinUrl));
-    let existing = dupeConds.length
-      ? await db.select({ id: contacts.id }).from(contacts).where(or(...dupeConds)).limit(1)
-      : [];
-    if (!existing[0]) {
+    // The unindexed email OR LinkedIn lookup took the first row in id order.
+    let existingId: number | undefined;
+    for (const matches of [byEmail.get(values.email ?? ""), byLinkedin.get(values.linkedinUrl ?? "")]) {
+      for (const id of matches ?? []) {
+        if (existingId === undefined || id < existingId) existingId = id;
+      }
+    }
+    if (existingId === undefined) {
       const hit = [values.phone, values.mobile].map(phoneKey).find((k) => k && byPhone.has(k));
-      if (hit) existing = [{ id: byPhone.get(hit)! }];
+      if (hit) existingId = byPhone.get(hit);
     }
 
-    if (existing[0]) {
+    if (existingId !== undefined) {
       if (opts.updateExisting) {
         const patch = Object.fromEntries(Object.entries(values).filter(([, v]) => v != null));
-        const match = eq(contacts.id, existing[0].id);
+        const match = eq(contacts.id, existingId);
         const [current] = await db
-          .select({ firstName: contacts.firstName, notes: contacts.notes, tags: contacts.tags })
+          .select({ firstName: contacts.firstName, notes: contacts.notes, tags: contacts.tags, ...keys })
           .from(contacts)
           .where(match);
         const score = leadScore({ ...current, ...patch });
         await db.update(contacts).set({ ...patch, leadScore: score, updatedAt: new Date() }).where(match);
+        indexKey(byEmail, existingId, values.email, current.email);
+        indexKey(byLinkedin, existingId, values.linkedinUrl, current.linkedinUrl);
         result.updated++;
       } else result.skipped++;
-      ids.push(existing[0].id);
+      ids.push(existingId);
       continue;
     }
 
@@ -130,6 +144,8 @@ export async function importContacts(
       source: opts.source ?? "CSV import",
     };
     const [c] = await db.insert(contacts).values({ ...contact, leadScore: leadScore(contact) }).returning({ id: contacts.id });
+    indexKey(byEmail, c.id, values.email);
+    indexKey(byLinkedin, c.id, values.linkedinUrl);
     for (const p of [values.phone, values.mobile]) {
       const k = phoneKey(p);
       if (k && !byPhone.has(k)) byPhone.set(k, c.id);
