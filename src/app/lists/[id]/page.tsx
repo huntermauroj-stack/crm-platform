@@ -20,8 +20,9 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
     .leftJoin(companies, eq(contacts.companyId, companies.id))
     .where(eq(listMembers.listId, id))
     .orderBy(listMembers.done, listMembers.position);
-  const remaining = members.filter((r) => !r.m.done).length;
-  const retryable = members.filter(
+  const callable = members.filter((r) => r.c.status !== "do_not_contact");
+  const remaining = callable.filter((r) => !r.m.done).length;
+  const retryable = callable.filter(
     (r) => r.m.done && r.m.lastOutcome && ["no_answer", "voicemail", "gatekeeper", "call_back"].includes(r.m.lastOutcome),
   ).length;
 
@@ -49,7 +50,7 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
                 <Button>Re-queue {retryable} unreached</Button>
               </form>
             )}
-            {remaining === 0 && members.length > 0 && retryable === 0 && (
+            {remaining === 0 && callable.length > 0 && retryable === 0 && (
               <form action={resetList.bind(null, id)}>
                 <Button>Restart whole list</Button>
               </form>
@@ -86,7 +87,13 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
                         </Link>
                         <div className="text-xs text-zinc-500">{[c.title, companyName].filter(Boolean).join(" · ")}</div>
                       </td>
-                      <td className="px-2 py-2 tabular-nums">{phone ? <a href={telHref(phone)} className="text-zinc-300 hover:text-accent-300">{phone}</a> : <span className="text-zinc-600">no phone</span>}</td>
+                      <td className="px-2 py-2 tabular-nums">
+                        {phone && c.status !== "do_not_contact" ? (
+                          <a href={telHref(phone)} className="text-zinc-300 hover:text-accent-300">{phone}</a>
+                        ) : (
+                          <span className="text-zinc-600">{c.status === "do_not_contact" ? "Do not contact" : "no phone"}</span>
+                        )}
+                      </td>
                       <td className="px-2 py-2">
                         {m.lastOutcome ? <Badge className={OUTCOME_COLORS[m.lastOutcome]}>{OUTCOME_LABELS[m.lastOutcome]}</Badge> : <span className="text-xs text-zinc-600">Not called</span>}
                         {m.lastAttemptAt && <div className="text-[11px] text-zinc-500">{relative(m.lastAttemptAt)}</div>}
