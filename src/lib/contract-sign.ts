@@ -11,7 +11,7 @@ import { fullName } from "./format";
 /** Marks a contract signed and runs the follow-ups: client status, deal won, Billing row. */
 export async function finalizeSigned(
   c: Contract,
-  opts: { signedName?: string; signedAt?: Date; makeClient: boolean; addBilling: boolean; via?: string; signedFileId?: string | null },
+  opts: { signedName?: string; signedAt?: Date; makeClient: boolean; addBilling: boolean; via?: string; signedFileId?: string | null; onSigned?: () => void },
 ) {
   const f = parseFields(c.fields);
   const signedName = opts.signedName?.trim() || f.clientName || "Client";
@@ -20,6 +20,7 @@ export async function finalizeSigned(
     .update(contracts)
     .set({ status: "signed", signedName, signedAt, ...(opts.signedFileId ? { signedFileId: opts.signedFileId } : {}), updatedAt: new Date() })
     .where(eq(contracts.id, c.id));
+  opts.onSigned?.();
   await logChange({ entity: "contract", entityId: c.id, label: c.title, field: "status", before: c.status, after: "signed" });
   await logActivity({ department: "Sales Support", job: "Contracts", text: `Contract signed by ${signedName}${opts.via ? ` (${opts.via})` : ""}`, result: c.title, link: `/contracts/${c.id}` });
 
