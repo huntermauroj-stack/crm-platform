@@ -37,13 +37,21 @@ export function slugify(s: string) {
   );
 }
 
-/** A fresh folder name like "2026-12-12-harbor-plumbing", with -2, -3… if it already exists. */
+/** Reserve a folder before the build is queued, adding -2, -3… on collisions. */
 export function newBuildFolder(title: string): string {
   const day = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-  const base = path.join(buildsRoot(), `${day}-${slugify(title)}`);
-  let f = base;
-  for (let i = 2; fs.existsSync(f); i++) f = `${base}-${i}`;
-  return f;
+  const root = buildsRoot();
+  fs.mkdirSync(root, { recursive: true });
+  const base = path.join(root, `${day}-${slugify(title)}`);
+  for (let i = 1; ; i++) {
+    const folder = i === 1 ? base : `${base}-${i}`;
+    try {
+      fs.mkdirSync(folder);
+      return folder;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+  }
 }
 
 /* ---------- Codex (Astra) ---------- */

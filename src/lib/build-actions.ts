@@ -28,10 +28,18 @@ export async function startBuild(fd: FormData) {
   const [last] = await db.select().from(builds).orderBy(desc(builds.id)).limit(1);
   if (last && last.title === title && last.brief === brief && Date.now() - last.createdAt.getTime() < 60_000) return;
   const project = projectId ? await db.query.projects.findFirst({ where: eq(projects.id, projectId) }) : null;
+  const folder = newBuildFolder(title);
   const [b] = await db
     .insert(builds)
-    .values({ title, brief, prefer, effort, folder: newBuildFolder(title), projectId: project?.id ?? null })
-    .returning({ id: builds.id });
+    .values({ title, brief, prefer, effort, folder, projectId: project?.id ?? null })
+    .returning({ id: builds.id })
+    .catch((e) => {
+      // Release the reservation only if the folder is still empty.
+      try {
+        fs.rmdirSync(folder);
+      } catch {}
+      throw e;
+    });
   enqueueBuild(b.id);
   refresh();
 }
