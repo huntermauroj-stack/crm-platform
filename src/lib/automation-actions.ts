@@ -7,14 +7,10 @@ import { automationRules, CONTACT_STATUSES, type ContactStatus } from "@/db/sche
 import { pausedDepartments, setAllPausedConfig, setDepartmentPausedConfig } from "./automations-config";
 import { DEPARTMENTS, parseActions, RULE_TEMPLATES, TRIGGER_KEYS, TRIGGERS, triggerOptions, type TriggerKey } from "./automation-defs";
 import { runTimedAutomations } from "./automations";
+import { str } from "./format";
 
 function refresh() {
   revalidatePath("/", "layout");
-}
-
-function str(fd: FormData, key: string) {
-  const v = fd.get(key);
-  return typeof v === "string" && v.trim() ? v.trim() : null;
 }
 
 function ruleFields(fd: FormData) {

@@ -3,6 +3,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { writeConfigJson } from "./config-file";
 
 /** Rapport's fixed local port when it runs as the desktop app, so "tailscale serve" always points at it. */
 export const PHONE_PORT = 47821;
@@ -44,22 +45,13 @@ export function readPhoneAccess(): PhoneAccess {
 export function writePhoneAccess(patch: Partial<PhoneAccess>) {
   const all = readAll();
   all.phoneAccess = { ...((all.phoneAccess as PhoneAccess) ?? {}), ...patch };
-  // Same safe write as writeConfig in config.ts: keep a .bak and swap in a complete file.
   const f = configFile();
-  fs.mkdirSync(dataDir(), { recursive: true });
-  try {
-    JSON.parse(fs.readFileSync(f, "utf8"));
-    fs.copyFileSync(f, `${f}.bak`);
-  } catch {}
-  const tmp = `${f}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(all, null, 2), { mode: 0o600 });
-  try {
-    fs.renameSync(tmp, f);
-  } catch {
-    // Windows can refuse the swap while another process has the file open; fall back to a plain copy.
-    fs.copyFileSync(tmp, f);
-    fs.rmSync(tmp, { force: true });
-  }
+  writeConfigJson(f, all, (backup) => {
+    try {
+      JSON.parse(fs.readFileSync(f, "utf8"));
+      backup();
+    } catch {}
+  });
 }
 
 const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");

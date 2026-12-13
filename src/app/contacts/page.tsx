@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
+import { contactTableQuery } from "@/lib/queries";
 import Link from "next/link";
 import { companies, contacts, CONTACT_STATUSES, listMembers, lists, savedViews, type ContactStatus } from "@/db/schema";
 import { deleteView, saveView } from "@/lib/view-actions";
@@ -60,25 +61,7 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
           : [desc(contacts.createdAt)];
 
   const [rows, allLists, counts, views] = await Promise.all([
-    db
-      .select({
-        id: contacts.id,
-        firstName: contacts.firstName,
-        lastName: contacts.lastName,
-        title: contacts.title,
-        email: contacts.email,
-        phone: contacts.phone,
-        mobile: contacts.mobile,
-        status: contacts.status,
-        tags: contacts.tags,
-        leadScore: contacts.leadScore,
-        lastContactedAt: contacts.lastContactedAt,
-        nextFollowUpAt: contacts.nextFollowUpAt,
-        companyId: contacts.companyId,
-        companyName: companies.name,
-      })
-      .from(contacts)
-      .leftJoin(companies, eq(contacts.companyId, companies.id))
+    contactTableQuery()
       .where(conds.length ? and(...conds) : undefined)
       .orderBy(...order)
       .limit(500),
