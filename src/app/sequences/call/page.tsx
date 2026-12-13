@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { activities, companies, contacts, deals, listMembers, lists, scorecards, sequenceEnrollments, sequences } from "@/db/schema";
+import { activities, companies, contacts, deals, lists, scorecards, sequenceEnrollments, sequences } from "@/db/schema";
 import { aiConfigured } from "@/lib/ai";
+import { listCallIds } from "@/lib/call-list-queries";
 import { CallWorkspaceBox } from "@/components/call-workspace";
 import { Avatar, Badge, Card, Empty, LinkButton } from "@/components/ui";
 import { Icon } from "@/components/icons";
@@ -29,12 +30,7 @@ async function loadQueue(q: string, skip: number[]): Promise<Queue | null> {
     const listId = Number(q.slice(5));
     const list = await db.query.lists.findFirst({ where: eq(lists.id, listId) });
     if (!list) return null;
-    const rows = await db
-      .select({ id: contacts.id })
-      .from(listMembers)
-      .innerJoin(contacts, eq(contacts.id, listMembers.contactId))
-      .where(and(eq(listMembers.listId, listId), eq(listMembers.done, false), notSkipped))
-      .orderBy(listMembers.position);
+    const rows = await listCallIds(listId, notSkipped);
     return { label: `Call list: ${list.name}`, back: `/lists/${listId}`, listId, ids: rows.map((r) => r.id) };
   }
   if (q.startsWith("seq:")) {
