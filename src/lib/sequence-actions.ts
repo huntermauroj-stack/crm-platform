@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { contacts, listMembers, sequenceEnrollments, sequences } from "@/db/schema";
@@ -59,12 +59,18 @@ export async function enroll(sequenceId: number, fd: FormData) {
   const ok = await db
     .select({ id: contacts.id })
     .from(contacts)
-    .where(and(inArray(contacts.id, ids.slice(0, 500)), inArray(contacts.status, ["prospect", "lead", "opportunity"])));
+    .where(
+      and(
+        inArray(contacts.id, ids.slice(0, 500)),
+        inArray(contacts.status, ["prospect", "lead", "opportunity"]),
+        ne(contacts.email, ""),
+      ),
+    );
   const first = parseSteps(seq.steps)[0];
   const nextAt = addDays(new Date(), first?.days ?? 0);
-  for (const { id } of ok) {
-    if (!(await db.query.contacts.findFirst({ where: eq(contacts.id, id) }))?.email) continue;
-    await db.insert(sequenceEnrollments).values({ sequenceId, contactId: id, nextAt }).onConflictDoNothing();
+  for (let i = 0; i < ok.length; i += 100) {
+    const batch = ok.slice(i, i + 100).map(({ id }) => ({ sequenceId, contactId: id, nextAt }));
+    await db.insert(sequenceEnrollments).values(batch).onConflictDoNothing();
   }
   refresh();
 }

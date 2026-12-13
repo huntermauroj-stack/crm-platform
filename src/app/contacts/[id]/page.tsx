@@ -50,7 +50,11 @@ export default async function ContactPage({ params }: PageProps<"/contacts/[id]"
       .innerJoin(lists, eq(listMembers.listId, lists.id))
       .where(eq(listMembers.contactId, id)),
     db.select({ id: lists.id, name: lists.name }).from(lists),
-    db.select().from(recordings).where(eq(recordings.contactId, id)).orderBy(desc(recordings.createdAt)),
+    db
+      .select({ id: recordings.id, fileName: recordings.fileName, createdAt: recordings.createdAt })
+      .from(recordings)
+      .where(eq(recordings.contactId, id))
+      .orderBy(desc(recordings.createdAt)),
     db.select().from(problems).where(eq(problems.contactId, id)).orderBy(desc(problems.createdAt)),
     existingThemes(),
     loadSignals(id),
