@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { activities, companies, contacts, tasks } from "@/db/schema";
 import { fireAutomations } from "./automations";
 import { logChange } from "./change-log";
-import { gfetch } from "./google";
+import { gfetch, googleItems } from "./google";
 import { phoneKey } from "./phone";
 
 export type FormLead = { name?: string; business?: string; phone?: string; email?: string; trade?: string; website?: string; message?: string; page?: string };
@@ -102,11 +102,10 @@ function htmlOf(p: Part | undefined): string | null {
 }
 
 /** Pulls FormSubmit notification emails from Gmail into Rapport as leads. Test submissions are skipped. */
-export async function syncFormSubmissions(sinceDays: number) {
+export async function syncFormSubmissions(sinceDays: number, cursor: { pageToken?: string; added: number } = { added: 0 }) {
   const q = `from:submissions@formsubmit.co -subject:(activate OR confirm) newer_than:${sinceDays}d`;
-  const list = await gfetch<{ messages?: { id: string }[] }>(`https://gmail.googleapis.com/gmail/v1/users/me/messages?${new URLSearchParams({ q, maxResults: "50" })}`);
-  let added = 0;
-  for (const { id } of list.messages ?? []) {
+  const url = `https://gmail.googleapis.com/gmail/v1/users/me/messages?${new URLSearchParams({ q, maxResults: "50" })}`;
+  for await (const { id } of googleItems<{ id: string }>(url, "messages", cursor)) {
     const ext = `form:${id}`;
     if (await db.query.activities.findFirst({ where: eq(activities.externalId, ext) })) continue;
     const m = await gfetch<{ internalDate?: string; payload?: Part & { headers?: { name: string; value: string }[] } }>(
@@ -118,7 +117,7 @@ export async function syncFormSubmissions(sinceDays: number) {
     const lead = parseFormSubmitHtml(html);
     if (/system test|\bTEST\b/.test(subject) || /^TEST\b/.test(lead.business ?? "") || /ignore/i.test(lead.message ?? "")) continue;
     if (!lead.email && !lead.phone) continue;
-    if (await ingestFormLead(lead, ext, new Date(Number(m.internalDate ?? Date.now())))) added++;
+    if (await ingestFormLead(lead, ext, new Date(Number(m.internalDate ?? Date.now())))) cursor.added++;
   }
-  return added;
+  return cursor.added;
 }

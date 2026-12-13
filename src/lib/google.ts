@@ -157,6 +157,38 @@ export async function gfetch<T>(url: string, init?: RequestInit): Promise<T> {
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
+const MAX_PAGES_PER_QUERY = 5;
+
+/** Advance only after the caller has processed a whole page, including empty pages. */
+export async function* googleItems<T>(
+  url: string,
+  key: "messages" | "items",
+  cursor: { pageToken?: string },
+  get: <R>(url: string) => Promise<R> = gfetch,
+) {
+  const request = new URL(url);
+  const seen = new Set<string>();
+  for (let page = 0; page < MAX_PAGES_PER_QUERY; page++) {
+    if (cursor.pageToken) {
+      seen.add(cursor.pageToken);
+      request.searchParams.set("pageToken", cursor.pageToken);
+    }
+    const list = await get<{ messages?: T[]; items?: T[]; nextPageToken?: string }>(request.href).catch((e) => {
+      // An expired token must not trap subsequent retries on the same request.
+      if (e instanceof Error && /^Google (400|410):/.test(e.message)) delete cursor.pageToken;
+      throw e;
+    });
+    yield* (list[key] ?? []);
+    cursor.pageToken = list.nextPageToken;
+    if (!cursor.pageToken) return;
+    if (seen.has(cursor.pageToken)) {
+      delete cursor.pageToken;
+      throw new Error("Google returned a repeated page token");
+    }
+  }
+  throw new Error("Page limit reached, more results pending");
+}
+
 // ---------- Gmail sending ----------
 
 function encodeHeader(v: string) {
