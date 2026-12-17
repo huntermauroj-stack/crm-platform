@@ -632,6 +632,8 @@ export const builds = sqliteTable(
     /** Why Astra wasn't used, when Claude built it instead. */
     fallbackReason: text("fallback_reason"),
     projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
+    /** Set when this run revises the finished build with that id, in the same folder. */
+    revisionOf: integer("revision_of"),
     startedAt: integer("started_at", { mode: "timestamp" }),
     finishedAt: integer("finished_at", { mode: "timestamp" }),
     createdAt: createdAt(),

@@ -55,6 +55,26 @@ export async function retryBuild(id: number) {
   refresh();
 }
 
+/** Runs a revision brief on an existing build, in the same folder. */
+export async function reviseBuild(id: number, fd: FormData) {
+  const brief = String(fd.get("brief") ?? "").trim();
+  if (!brief) return;
+  const [b] = await db.select().from(builds).where(eq(builds.id, id));
+  if (!b || b.status === "queued" || b.status === "running" || !fs.existsSync(b.folder)) return;
+  const [last] = await db.select().from(builds).orderBy(desc(builds.id)).limit(1);
+  if (last && last.revisionOf === id && last.brief === brief && Date.now() - last.createdAt.getTime() < 60_000) return;
+  const base = b.title.replace(/ · revision \d+$/, "");
+  const count = await db.select({ id: builds.id }).from(builds).where(eq(builds.folder, b.folder));
+  const e = String(fd.get("effort"));
+  const effort = e === "low" || e === "high" ? e : "medium";
+  const [r] = await db
+    .insert(builds)
+    .values({ title: `${base} · revision ${count.length}`, brief, prefer: b.prefer, effort, folder: b.folder, projectId: b.projectId, revisionOf: id })
+    .returning({ id: builds.id });
+  enqueueBuild(r.id);
+  refresh();
+}
+
 export async function stopBuild(id: number) {
   await cancelBuild(id);
   refresh();
