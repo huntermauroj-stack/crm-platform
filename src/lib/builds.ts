@@ -208,13 +208,23 @@ House rules (Mauro Web & AI):
 - Do not publish or deploy anything. Do not use git.
 - When done, reply with a short summary: files made, what the signature element does, and anything the owner must supply.`;
 
+/** What the builder is told. A revision edits the finished site in place instead of starting over. */
+function promptFor(b: Build) {
+  if (!b.revisionOf) return b.brief.trim();
+  return `This folder already holds a finished website (index.html and any other files). Do NOT rebuild it from scratch.
+Edit the existing files in place and make ONLY the changes in the revision brief below. Keep the design, copy, images and everything else exactly as they are, and keep the site working on mobile.
+
+REVISION BRIEF:
+${b.brief.trim()}`;
+}
+
 async function runBuild(id: number, run: BuildRun) {
   const [b] = await db.select().from(builds).where(eq(builds.id, id));
   if (!b || b.status === "cancelled" || run.cancelled) return;
   fs.mkdirSync(b.folder, { recursive: true });
-  fs.writeFileSync(path.join(b.folder, "brief.txt"), b.brief, "utf8");
+  fs.writeFileSync(path.join(b.folder, b.revisionOf ? `revision-${b.id}.txt` : "brief.txt"), b.brief, "utf8");
   await setBuild(id, { status: "running", startedAt: new Date(), error: null, progress: "Starting…", log: null, result: null });
-  await logActivity({ department: "Delivery", job: "Builder", text: `Started build: ${b.title}`, result: "Running", status: "info", link: `/builds#b${id}` });
+  await logActivity({ department: "Delivery", job: "Builder", text: `Started ${b.revisionOf ? "revision" : "build"}: ${b.title}`, result: "Running", status: "info", link: `/builds#b${id}` });
   if (run.cancelled) return;
 
   let fallbackReason: string | null = null;
@@ -254,7 +264,7 @@ async function finish(b: Build, engine: "astra" | "claude", result: string, fall
   await logActivity({
     department: "Delivery",
     job: engine === "astra" ? "Builder (Astra)" : "Builder (Claude)",
-    text: `Built ${b.title}. Ready for review.`,
+    text: b.revisionOf ? `Revised ${b.title}. Ready for review.` : `Built ${b.title}. Ready for review.`,
     result: "Done",
     status: "done",
     link: `/builds#b${b.id}`,
@@ -270,7 +280,7 @@ async function buildWithAstra(b: Build, run: BuildRun): Promise<{ ok: true; resu
     ["exec", "-m", ASTRA_MODEL, "-c", `model_reasoning_effort=${b.effort}`, "--approve-for-me", "--skip-git-repo-check", "-C", b.folder, "-o", resultFile, "-"],
     {
       cwd: b.folder,
-      input: `${b.brief.trim()}\n${HOUSE_RULES}`,
+      input: `${promptFor(b)}\n${HOUSE_RULES}`,
       timeoutMs: RUN_LIMIT_MS,
       onSpawn: (pid) => { run.stop = () => killTree(pid); },
       onOutput: (s) => {
@@ -303,11 +313,16 @@ async function buildWithAstra(b: Build, run: BuildRun): Promise<{ ok: true; resu
 
 async function buildWithClaude(b: Build, run: BuildRun): Promise<string> {
   const system = `You are a senior web designer and front-end developer building a one-page website for a small business. Output ONLY the complete index.html document, starting with <!DOCTYPE html>. No commentary before or after.\n${HOUSE_RULES.replace("- When done, reply with a short summary: files made, what the signature element does, and anything the owner must supply.", "")}`;
+  const indexPath = path.join(b.folder, "index.html");
+  const existing = b.revisionOf && fs.existsSync(indexPath) ? fs.readFileSync(indexPath, "utf8") : "";
+  const userContent = existing
+    ? `${promptFor(b)}\n\nHere is the current index.html. Return the complete updated index.html with only the requested changes:\n\n${existing}`
+    : b.brief;
   const stream = anthropic().messages.stream({
     model: BUILD_FALLBACK_MODEL,
     max_tokens: 32000,
     system,
-    messages: [{ role: "user", content: b.brief }],
+    messages: [{ role: "user", content: userContent }],
   });
   run.stop = () => stream.abort();
   let chars = 0;

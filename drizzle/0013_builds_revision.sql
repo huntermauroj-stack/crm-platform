@@ -1,0 +1,1 @@
+ALTER TABLE `builds` ADD `revision_of` integer;

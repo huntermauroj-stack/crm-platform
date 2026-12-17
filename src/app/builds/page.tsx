@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { projects, type Build } from "@/db/schema";
 import { aiConfigured, BUILD_FALLBACK_MODEL } from "@/lib/ai";
 import { ASTRA_MODEL, buildFiles, buildsRoot, recentBuilds, resumeBuilds } from "@/lib/builds";
-import { checkAstraNow, deleteBuild, openBuildFolder, retryBuild, saveBuildsRoot, startBuild, stopBuild } from "@/lib/build-actions";
+import { checkAstraNow, deleteBuild, openBuildFolder, retryBuild, reviseBuild, saveBuildsRoot, startBuild, stopBuild } from "@/lib/build-actions";
 import { readConfig } from "@/lib/config";
 import { isLocalRequest } from "@/lib/phone-access";
 import { relative } from "@/lib/format";
@@ -186,6 +186,26 @@ export default async function BuildsPage({ searchParams }: PageProps<"/builds">)
                       )}
                     </div>
                   </div>
+                  {b.status === "done" && (
+                    <details className="rounded-lg ring-1 ring-ink-700">
+                      <summary className="cursor-pointer px-3 py-2 text-sm text-zinc-300 hover:text-white">Revise this build</summary>
+                      <form action={reviseBuild.bind(null, b.id)} className="space-y-2 border-t border-ink-700 p-3">
+                        <Textarea name="brief" required rows={6} placeholder="Paste the revision brief. Astra edits this same site in place and changes only what it asks for." />
+                        <div className="flex flex-wrap items-end gap-3">
+                          <Field label="Effort">
+                            <Select name="effort" defaultValue="medium">
+                              <option value="high">High</option>
+                              <option value="medium">Medium: small changes</option>
+                              <option value="low">Low: quick fixes</option>
+                            </Select>
+                          </Field>
+                          <Button variant="primary" className="ml-auto">
+                            Start revision
+                          </Button>
+                        </div>
+                      </form>
+                    </details>
+                  )}
                   {b.progress && <p className="text-sm text-accent-300">{b.progress}</p>}
                   {b.error && <p className="text-sm text-red-400">{b.error}</p>}
                   {b.fallbackReason && b.engine === "claude" && <Badge>Astra not used: {b.fallbackReason}</Badge>}
